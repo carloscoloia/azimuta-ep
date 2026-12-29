@@ -1,0 +1,968 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#0e1116">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Azimuta EP v1.2 - Consulta de setores no mapa</title>
+<link rel="stylesheet" href="lib/leaflet.css">
+<style>
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:#0e1116; color:#e6e9ef; overscroll-behavior:none; }
+  #app { display:none; height:100vh; position:relative; }
+  #map { position:absolute; inset:0; background:#20242c; }
+  .leaflet-top.leaflet-right { top:82px; }
+  .leaflet-top.leaflet-left { top:82px; }
+  /* top bar + stats (como na versao desktop) */
+  #topbar { position:absolute; top:0; left:0; right:0; z-index:1050; background:rgba(21,26,35,.96); border-bottom:1px solid #26303f; }
+  #tbrow { height:44px; display:flex; align-items:center; gap:6px; padding:0 8px; }
+  #tbrow .logo { font-weight:700; font-size:13px; white-space:nowrap; }
+  #tbrow .logo b { color:#3aa0ff; }
+  #tbrow .file { font-size:10.5px; color:#8b97a8; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #stats { display:flex; gap:5px; padding:0 8px 7px; overflow-x:auto; scrollbar-width:none; }
+  #stats::-webkit-scrollbar { display:none; }
+  .stat { font-size:11px; color:#c6cdd8; background:#1c2431; border:1px solid #2b3648; padding:2px 8px; border-radius:14px; white-space:nowrap; flex:none; }
+  .stat b { color:#fff; }
+  .btn { background:#2b6fe0; color:#fff; border:none; padding:8px 11px; border-radius:8px; font-size:12.5px; cursor:pointer; font-weight:600; white-space:nowrap; }
+  .btn.ghost { background:#243044; border:1px solid #33435c; }
+  .btn.big { width:100%; padding:14px; font-size:15px; }
+  .btn:disabled { opacity:.5; }
+  /* bottom sheet */
+  #sheet { position:absolute; left:0; right:0; bottom:0; z-index:1100; background:#12171f; border-top:1px solid #2b3648; border-radius:14px 14px 0 0; transform:translateY(calc(100% - 42px)); transition:transform .25s ease; display:flex; flex-direction:column; max-height:68vh; }
+  #sheet.open { transform:translateY(0); }
+  #sheetbar { height:42px; display:flex; align-items:center; justify-content:center; gap:8px; font-size:13px; font-weight:700; color:#c6cdd8; cursor:pointer; flex:none; }
+  #sheetbar .cnt { font-size:11px; font-weight:600; color:#8b97a8; }
+  #sheetbar .grip { width:34px; height:4px; border-radius:2px; background:#33435c; position:absolute; top:6px; left:50%; margin-left:-17px; }
+  #sheetbody { overflow:auto; padding:0 12px 14px; }
+  .frow { margin-bottom:9px; }
+  .frow label { font-size:11px; color:#8b97a8; display:block; margin-bottom:3px; }
+  input[type=text], select { width:100%; background:#1c2431; border:1px solid #2b3648; color:#e6e9ef; padding:9px 10px; border-radius:8px; font-size:13.5px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .chkrow { display:flex; gap:12px; flex-wrap:wrap; }
+  .chkrow label { font-size:13px; color:#e6e9ef; display:flex; align-items:center; gap:5px; margin:0; }
+  .chkrow input { width:19px; height:19px; }
+  input[type=range] { width:100%; }
+  #btns { display:flex; gap:8px; margin:10px 0 4px; }
+  #btns .btn { flex:1; padding:11px; }
+  #rshown { font-size:11px; color:#8b97a8; margin:6px 0 0; }
+  #tablewrap { margin-top:6px; overflow:auto; max-height:34vh; border:1px solid #223049; border-radius:8px; }
+  table.dt { border-collapse:collapse; width:100%; font-size:12px; }
+  table.dt th { position:sticky; top:0; background:#1a2230; color:#8b97a8; font-size:11px; text-align:left; padding:6px 8px; border-bottom:1px solid #2b3648; }
+  table.dt td { padding:7px 8px; border-bottom:1px solid #1c2534; }
+  table.dt tr { cursor:pointer; }
+  .tag4g { color:#ffd60a; font-weight:700; }
+  .tag5g { color:#b07ef7; font-weight:700; }
+  .legend { background:rgba(18,23,31,.92); border:1px solid #2b3648; border-radius:8px; padding:7px 10px; font-size:12px; max-height:32vh; overflow:auto; color:#e6e9ef; margin-bottom:50px !important; }
+  #app.sheet-open .legend, #app.sheet-open .leaflet-bottom { display:none; }
+  #hint { position:absolute; left:24px; right:24px; top:38%; z-index:1040; background:rgba(18,23,31,.94); border:1px solid #2b3648; border-radius:10px; padding:10px 12px; font-size:13px; color:#c6cdd8; text-align:center; display:none; }
+  #hint b { color:#fff; }
+  .locbtn { background:#fff; border:2px solid rgba(0,0,0,.2); border-radius:4px; width:34px; height:34px; display:flex; align-items:center; justify-content:center; cursor:pointer; }
+  .locbtn svg { width:20px; height:20px; }
+  .locbtn.on { background:#2b6fe0; }
+  .locbtn.on svg path, .locbtn.on svg circle { stroke:#fff; }
+  .ppnav { display:flex; gap:6px; margin:8px 0 2px; }
+  .ppnav button { flex:1; background:#2b6fe0; color:#fff; border:none; border-radius:6px; padding:8px 6px; font-size:12.5px; font-weight:600; }
+  .ppdist { font-size:12px; color:#2b6fe0; font-weight:600; margin:2px 0 4px; }
+  .legend div { display:flex; align-items:center; gap:7px; margin:2px 0; }
+  .swatch { width:14px; height:14px; border-radius:3px; flex:none; }
+  .basectl { background:rgba(18,23,31,.92); border:1px solid #2b3648; border-radius:8px; padding:6px 9px; font-size:12px; color:#e6e9ef; display:flex; align-items:center; gap:6px; }
+  .basectl select { background:#1c2431; color:#e6e9ef; border:1px solid #33435c; border-radius:6px; padding:3px 6px; font-size:12px; width:auto; }
+  .leaflet-popup-content { margin:10px 12px; max-width:82vw; }
+  .pp { font-size:12px; color:#1b2430; max-height:52vh; overflow:auto; -webkit-overflow-scrolling:touch; }
+  .pph { font-weight:700; font-size:13px; margin-bottom:6px; }
+  .ppt { border-collapse:collapse; width:100%; }
+  .ppt td { padding:2.5px 8px 2.5px 0; border-bottom:1px solid #e4e8ee; vertical-align:top; word-break:break-word; }
+  .ppt td:first-child { color:#5b6675; white-space:nowrap; }
+  .ppall { margin-top:7px; font-size:11.5px; color:#5b6675; }
+  .ppbtn { background:none; border:1px solid #c9d3e0; color:#2b6fe0; font-weight:600; font-size:12px; padding:6px 10px; border-radius:6px; width:100%; cursor:pointer; margin-bottom:4px; }
+  /* overlay de carga */
+  #overlay { position:fixed; inset:0; z-index:2000; background:#0e1116; display:flex; align-items:center; justify-content:center; padding:24px; }
+  #overlay .card { width:100%; max-width:420px; background:#151a23; border:1px solid #26303f; border-radius:14px; padding:22px; text-align:center; }
+  #overlay h1 { font-size:17px; margin:0 0 6px; }
+  #overlay h1 b { color:#3aa0ff; }
+  #overlay p { font-size:13px; color:#8b97a8; line-height:1.5; }
+  #msg { color:#c6cdd8; font-size:13px; margin-top:12px; min-height:18px; }
+  #msg.err { color:#ff7088; }
+  .spin { display:inline-block; width:13px; height:13px; border:2px solid #3aa0ff; border-right-color:transparent; border-radius:50%; animation:sp .8s linear infinite; vertical-align:-2px; margin-right:6px; }
+  @keyframes sp { to { transform:rotate(360deg); } }
+  #loadhint { font-size:11.5px; color:#5b6675; margin-top:12px; }
+  #btnBack { margin-top:10px; display:none; }
+  #fmts { font-size:11.5px; color:#8b97a8; margin-top:10px; text-align:left; }
+  #fmts summary { color:#3aa0ff; cursor:pointer; }
+  #fmts ul { margin:6px 0 0; padding-left:18px; line-height:1.5; }
+  /* escolha de colunas */
+  #colmap { position:fixed; inset:0; z-index:2100; background:rgba(14,17,22,.98); overflow:auto; padding:16px; display:none; }
+  #colmap .cm { max-width:460px; margin:0 auto; background:#151a23; border:1px solid #26303f; border-radius:14px; padding:18px; }
+  #colmap h2 { font-size:16px; margin:0 0 6px; }
+  #cmMsg { font-size:12.5px; color:#c6cdd8; margin:0 0 12px; line-height:1.45; }
+  #cmFields .frow label b { color:#ff7088; }
+  .cmbtns { display:flex; gap:8px; margin-top:12px; }
+  .cmbtns .btn { flex:1; padding:11px; }
+  .cmnote { font-size:11px; color:#8b97a8; margin-top:8px; }
+  /* nome do site no mapa */
+  .sitelbl span { position:absolute; left:0; top:7px; transform:translateX(-50%); white-space:nowrap; color:#fff; font:600 11px system-ui,sans-serif; text-shadow:0 0 3px #000,0 0 3px #000,0 0 2px #000; pointer-events:none; }
+
+  #compassPanel{position:absolute;left:8px;bottom:52px;z-index:1200;background:rgba(18,23,31,.96);border:1px solid #33435c;border-radius:12px;padding:10px 12px;font-size:13px;display:none;max-width:300px}
+  #compassPanel .big{font-size:26px;font-weight:800}
+  #compassPanel input{width:76px;background:#1c2431;border:1px solid #33435c;color:#fff;border-radius:6px;padding:5px}
+  .modal{position:fixed;inset:0;z-index:2200;background:rgba(14,17,22,.98);overflow:auto;padding:16px;display:none}
+  .modal .card{max-width:520px;margin:0 auto;background:#151a23;border:1px solid #26303f;border-radius:14px;padding:18px}
+  .modal textarea{width:100%;background:#1c2431;border:1px solid #2b3648;color:#e6e9ef;padding:9px;border-radius:8px;min-height:80px}
+  .repitem{border:1px solid #2b3648;border-radius:8px;padding:8px;margin:8px 0;font-size:12.5px}
+  .repitem img{max-width:100%;border-radius:6px;margin-top:6px}
+</style>
+</head>
+<body>
+<div id="overlay">
+  <div class="card">
+    <h1>Azimuta <b>EP</b></h1>
+    <p>Carregue a planilha EP (<b>.xlsx</b> ou <b>.csv</b>) de qualquer regional ou operadora. Os setores filtrados sao plotados no mapa para consulta em campo.</p>
+    <button class="btn big" id="btnLoad">Carregar EP</button>
+    <button class="btn ghost big" id="btnBack">Voltar ao mapa</button>
+    <input type="file" id="fComplete" accept=".xlsx,.xlsm,.csv,.txt" style="display:none">
+    <div id="msg"></div><button class="btn ghost big" id="btnClearBase" style="display:none;margin-top:10px">Apagar base salva</button>
+    <details id="fmts"><summary>Formatos aceitos</summary><ul>
+      <li>.xlsx (sem senha/protecao) ou .csv (separado por ; , ou TAB)</li>
+      <li>Qualquer aba com colunas de latitude e longitude (nomes da linha 1)</li>
+      <li>4G/5G pelo nome da aba (LTE/4G, NR/5G), pelas colunas ou por uma coluna "Tecnologia"</li>
+      <li>Coordenadas decimais (-22.9068 ou -22,9068) ou grau/min/seg (22°54'24"S)</li>
+      <li>Nomes de coluna reconhecidos: LATITUDE/LAT, LONGITUDE/LON, AZIMUTH/AZIMUTE, SITE/LBTS_NAME, CIDADE/CITY, PCI, BANDA... Se nao reconhecer, o app pede para voce escolher.</li>
+    </ul></details>
+    <div id="loadhint">Arquivo recebido por WeLink/e-mail pode ser escolhido no seletor (Downloads, Arquivos, Drive). Internet e necessaria apenas para as imagens do mapa.</div>
+  </div>
+</div>
+<div id="colmap">
+  <div class="cm">
+    <h2>Escolher colunas</h2>
+    <p id="cmMsg"></p>
+    <div class="frow"><label>Aba</label><select id="cmSheet"></select></div>
+    <div class="frow"><label>Tecnologia desta aba</label><select id="cmTech"><option value="">Automatica (nome da aba / coluna)</option><option value="4G">4G (LTE)</option><option value="5G">5G (NR)</option></select></div>
+    <div id="cmFields"></div>
+    <div class="cmbtns"><button class="btn" id="cmOk">Usar estas colunas</button><button class="btn ghost" id="cmCancel">Cancelar</button></div>
+    <div class="cmnote">A escolha fica salva no celular e e usada automaticamente em planilhas com o mesmo cabecalho.</div>
+  </div>
+</div>
+<div id="app">
+  <div id="map"></div>
+  <div id="hint">EP carregada. Toque em <b>Filtros</b> e escolha <b>cidade, site, PCI, banda ou TAC</b> para ver os setores no mapa.</div>
+  <div id="topbar">
+    <div id="tbrow">
+      <span class="logo">Azimuta <b>EP</b></span>
+      <span class="file" id="fileLabel"></span>
+      <button class="btn ghost" id="btnNew" title="Carregar outra EP">EP</button>
+      <button class="btn ghost" id="btnCompass" title="Bússola">🧭</button><button class="btn ghost" id="btnReports" title="Relatórios de campo">Relat.</button><button class="btn ghost" id="btnCsv" title="Exporta o filtro atual como CSV">CSV</button>
+      <button class="btn" id="btnSheet">Filtros</button>
+    </div>
+    <div id="stats">
+      <span class="stat">4G <b id="s4g">0</b></span>
+      <span class="stat">5G <b id="s5g">0</b></span>
+      <span class="stat">Filtro <b id="sfilt">0</b></span>
+      <span class="stat">No mapa <b id="smapped">0</b></span>
+      <span class="stat" title="Celulas sem coordenadas validas">Sem geo <b id="snogeo">0</b></span>
+    </div>
+  </div>
+  <div id="sheet">
+    <div id="sheetbar"><span class="grip"></span><span>Filtros e resultados</span><span class="cnt" id="rcount">0</span></div>
+    <div id="sheetbody">
+      <div class="frow chkrow">
+        <label><input type="checkbox" id="f4g" checked> 4G (LTE)</label>
+        <label><input type="checkbox" id="f5g" checked> 5G (NR)</label>
+        <label><input type="checkbox" id="fgeo" checked> so com geo</label>
+      </div>
+      <div class="frow chkrow">
+        <label><input type="checkbox" id="fall"> Mostrar todas as celulas sem filtro (mais pesado)</label>
+      </div>
+      <div class="frow chkrow">
+        <label><input type="checkbox" id="flabels" checked> Nome dos sites no mapa ao aproximar (zoom 14+)</label>
+      </div>
+      <div class="frow">
+        <label>Cidade</label>
+        <select id="fcity"><option value="">Todas as cidades</option></select>
+      </div>
+      <div class="frow">
+        <label>PCI (lista separada por virgula)</label>
+        <input type="text" id="fpci" placeholder="ex: 281, 359, 469" inputmode="numeric">
+      </div>
+      <div class="grid2">
+        <div class="frow"><label>Banda</label><input type="text" id="fband" placeholder="ex: 2600, 700, 78"></div>
+        <div class="frow"><label>TAC</label><input type="text" id="ftac" placeholder="ex: 32401" inputmode="numeric"></div>
+      </div>
+      <div class="frow">
+        <label>Site (contem)</label>
+        <input type="text" id="fsite" placeholder="ex: T6001">
+      </div>
+      <div class="grid2">
+        <div class="frow">
+          <label>Modo de desenho</label>
+          <select id="fmode">
+            <option value="sectors">Setores (feixes)</option>
+            <option value="points">Apenas pontos</option>
+          </select>
+        </div>
+        <div class="frow">
+          <label>Cor por</label>
+          <select id="fcolor">
+            <option value="tech">Tecnologia</option>
+            <option value="band">Banda</option>
+          </select>
+        </div>
+      </div>
+      <div class="frow">
+        <label>Tamanho das petalas <span id="fradiusv" style="color:#c6cdd8">0.25x</span></label>
+        <input type="range" id="fradius" min="0.1" max="4" step="0.05" value="0.25">
+      </div>
+      <div id="btns">
+        <button class="btn" id="btnApply">Aplicar filtro</button>
+        <button class="btn ghost" id="btnReset">Limpar</button>
+        <button class="btn ghost" id="btnCols" title="Conferir/alterar as colunas usadas">Colunas</button>
+      </div>
+      <div id="rshown"></div>
+      <div id="tablewrap">
+        <table class="dt" id="table">
+          <thead><tr><th>Tec</th><th>Site</th><th>Celula</th><th>PCI</th><th>Banda</th><th>Az</th></tr></thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+
+<div id="compassPanel">
+ <div><b>Bússola</b> <span id="compStatus" style="color:#8b97a8"></span></div>
+ <div class="big"><span id="compTrue">--</span>° <small style="font-size:12px">verdadeiro</small></div>
+ <div>Magnético: <b id="compMag">--</b>°</div>
+ <div id="compDiff" style="color:#ffd60a;margin:4px 0"></div>
+ <label>Declinação magnética (°): <input id="declInput" type="number" step="0.1" value="-22"></label>
+ <div style="font-size:11px;color:#8b97a8;margin-top:4px">Padrão aproximado p/ São Pedro da Aldeia/RJ (-22°). Editável: confira o valor atual da sua região. Verdadeiro = magnético + declinação.</div>
+ <button class="btn" id="btnCompToggle" style="margin-top:8px;width:100%">Ativar bússola</button>
+</div>
+<div id="reportModal" class="modal"><div class="card">
+ <h2 style="margin-top:0">Relatório de campo</h2>
+ <div id="repCell" style="font-size:13px;color:#c6cdd8;margin-bottom:10px">Nenhuma célula selecionada. Toque num setor no mapa primeiro.</div>
+ <div class="frow"><label>Foto</label><input type="file" id="repPhoto" accept="image/*" capture="environment" style="width:100%"></div>
+ <div class="frow"><label>Azimute medido (° verdadeiro)</label><input type="text" id="repAz" inputmode="decimal" placeholder="preenchido da bússola"></div>
+ <div class="frow"><label>Observação</label><textarea id="repObs" placeholder="Ex.: antena alinhada, tilt conferido..."></textarea></div>
+ <div class="cmbtns"><button class="btn" id="repSave">Salvar relatório</button><button class="btn ghost" id="repClose">Fechar</button></div>
+ <div class="cmbtns"><button class="btn ghost" id="repExportCsv">Exportar CSV</button><button class="btn ghost" id="repExportHtml">Exportar HTML c/ fotos</button></div>
+ <h3>Relatórios salvos</h3><div id="repList"></div>
+</div></div>
+<script src="lib/leaflet.js"></script>
+<script>
+"use strict";
+// ---------- helpers ----------
+const $ = id => document.getElementById(id);
+function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function str(v){ return (v===null||v===undefined)?'':String(v).trim(); }
+// numero: aceita virgula decimal ("-22,9068") e milhar ("1.234,5")
+function num(v){
+  if(v===null||v===undefined) return null;
+  if(typeof v==='number') return isFinite(v)?v:null;
+  let s=String(v).trim(); if(!s) return null;
+  if(/^[+-]?\d+,\d+$/.test(s)) s=s.replace(',','.');
+  else if(/^[+-]?\d{1,3}(\.\d{3})+,\d+$/.test(s)) s=s.replace(/\./g,'').replace(',','.');
+  const n=Number(s); return isFinite(n)?n:null;
+}
+// coordenada: decimal ou grau/minuto/segundo (22°54'24.5"S, 43 10 30 W, O = oeste)
+function coord(v){
+  const n=num(v); if(n!==null) return n;
+  if(v===null||v===undefined) return null;
+  const s=String(v).trim().toUpperCase();
+  const parts=s.match(/\d+(?:[.,]\d+)?/g); if(!parts||parts.length>3) return null;
+  const hm=s.match(/([NSEWOL])\s*$/)||s.match(/^\s*([NSEWOL])/); const hem=hm?hm[1]:'';
+  if(parts.length===1 && !hem && !/[°º]/.test(s)) return null;
+  const p=parts.map(x=>Number(x.replace(',','.')));
+  let d=p[0]+(p[1]||0)/60+(p[2]||0)/3600;
+  if(/^\s*-/.test(s)||hem==='S'||hem==='W'||hem==='O') d=-d;
+  return isFinite(d)?d:null;
+}
+function norm(s){ return String(s==null?'':s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]/g,''); }
+function cv(v){
+  if(v===null||v===undefined) return null;
+  if(typeof v==='number'){ if(Number.isNaN(v)) return null; return (v===Math.floor(v))?Math.round(v):v; }
+  if(typeof v==='string'){ const t=v.trim(); return t===''?null:t; }
+  return v;
+}
+function fmt(n){ return Number(n).toLocaleString('pt-BR'); }
+const IS_NATIVE = !!(window.Android && window.Android.pickEP);
+
+// Campos do app e nomes de coluna aceitos (comparados sem acento, espaco ou maiuscula). Ordem = prioridade.
+// a4/a5: nomes especificos de abas 4G/5G (formato Huawei); a: nomes genericos.
+const FIELDS={
+  lat:    {label:'Latitude', req:true, a:['LATITUDE','LAT','LAT_DEC','LATITUDE_DEC','LATITUDE (DEC)','COORD_LAT','LATITUDE DECIMAL','Y']},
+  lng:    {label:'Longitude', req:true, a:['LONGITUDE','LONG','LON','LNG','LONG_DEC','LONGITUDE_DEC','LONGITUDE (DEC)','COORD_LONG','COORD_LON','LONGITUDE DECIMAL','X']},
+  az:     {label:'Azimute', a:['AZIMUTH','AZIMUTE','AZ','AZIMUTH (DEG)','AZIMUTE (GRAUS)','AZIMUTH_DEG','AZIMUTE_GRAUS','BEARING','DIRECAO','ORIENTACAO']},
+  site:   {label:'Site', a4:['LBTS_NAME','ENODEB_NAME'], a5:['SBTS_NAME','GNODEB_NAME'], a:['SITE','SITE_NAME','NOME_SITE','NOME DO SITE','SITE_ID','ESTACAO','ERB','BTS_NAME','NE_NAME','NODEB_NAME','STATION','ENDERECO_ID','SITE NAME']},
+  cell:   {label:'Celula', a:['CELL_NAME','CELULA','NOME_CELULA','NOME DA CELULA','CELL','SECTOR_NAME','SETOR','LOCAL CELL NAME','CELL NAME']},
+  id:     {label:'eNodeB/gNodeB ID', a4:['ENODEB_ID','ENB_ID','ENODEB ID'], a5:['GNODEB_ID','GNB_ID','GNODEB ID'], a:['NODEB_ID','NODE_ID','BTS_ID']},
+  cellid: {label:'Cell ID', a:['Cell Id','CELL_ID','CI','LOCAL CELL ID','LCID']},
+  pci:    {label:'PCI', a:['PCI','PHYCELLID','PHY_CELL_ID','PHYSICAL CELL ID']},
+  band:   {label:'Banda', a:['BAND','BANDA','FREQ_BAND','FREQUENCY BAND','FREQUENCIA','FREQ']},
+  bandind:{a:['LCAR_BANDIND','BANDIND','BAND_INDICATOR','BAND INDEX']},
+  earfcn: {a4:['LCAR_DL_EARFCN','DL_EARFCN','EARFCN'], a5:['LCAR_DL_EARFCN','DL_NARFCN','NARFCN'], a:['ARFCN','DL_ARFCN','EARFCN','NARFCN']},
+  tac:    {label:'TAC', a4:['TAC_DEC'], a5:['GNODEB_TAC'], a:['TAC','TAC_DEC','GNODEB_TAC','LAC']},
+  city:   {label:'Cidade', a:['CITY','CIDADE','MUNICIPIO','CITY_NAME','NOME_MUNICIPIO','LOCALIDADE']},
+  tech:   {label:'Tecnologia (4G/5G)', a:['TECNOLOGIA','TECHNOLOGY','TECH','RAT','SISTEMA','TEC']},
+  height: {a:['ANT_HEIGHT','ALTURA','HEIGHT','ALTURA_ANTENA','ANTENNA HEIGHT','ALTURA (M)']},
+  ant:    {a:['ANT_MODEL','ANTENA','ANTENNA','ANTENNA_MODEL','MODELO_ANTENA','MODELO DA ANTENA']},
+  etilt:  {a:['ETILT (CSI-RS)','ETILT','ELECTRICAL TILT','TILT_ELETRICO','TILT ELETRICO']},
+  mtilt:  {a:['MTILT','MECHANICAL TILT','TILT_MECANICO','TILT MECANICO']},
+  dt:     {a:['DIGITALTILT (SSB)','DIGITAL TILT']},
+  bw:     {a:['LCAR_BANDWIDTH','BANDWIDTH','BW','LARGURA_BANDA','LARGURA DE BANDA']},
+  dup:    {a:['Duplex Mode','DUPLEX']},
+  ssb:    {a:['NARFCN SSB','SSB_ARFCN','SSB ARFCN']},
+  scs:    {a:['SUBCARRIER SPACING(KHz)','SCS','SUBCARRIER SPACING']},
+  slotA:  {a:['SLOT ASSIGNMENT']}, slotS:{a:['SLOT STRUCTURE']}, beam:{a:['Beam Scenario']}
+};
+const MAP_UI=['lat','lng','az','site','cell','city','pci','band','tac','tech'];
+function aliases(f,tech){ const F=FIELDS[f], l=[]; if(tech!=='5G'&&F.a4) l.push(...F.a4); if(tech!=='4G'&&F.a5) l.push(...F.a5); if(F.a) l.push(...F.a); return l; }
+// colunas que o leitor nativo deve enviar (o resto fica no celular e e lido sob demanda)
+const WANTED=[...new Set(Object.keys(FIELDS).flatMap(f=>aliases(f,null)).map(norm))];
+
+// georef: aceita coordenadas no Brasil e corrige lat/lon trocadas
+const inBR=(la,lo)=>la>-34&&la<6&&lo>-74.5&&lo<-28.5;
+function fixGeo(lat, lng){
+  const a=(typeof lat==='number')?lat:num(lat), b=(typeof lng==='number')?lng:num(lng);
+  if(a===null||b===null||a===0||b===0) return null;
+  if(inBR(a,b)) return [a,b];
+  if(inBR(b,a)) return [b,a];
+  return null;
+}
+
+// ---------- abas, colunas e celulas ----------
+// ds = {k, name, full:[cabecalho completo], idx:[indice no cabecalho de cada coluna presente em rows], rows, native, pos:Map}
+function mkDs(k, sh, native){ const ds={k, name:sh.name, full:sh.header, idx:sh.idx.slice(), rows:sh.rows, native}; ds.pos=new Map(ds.idx.map((fi,ci)=>[fi,ci])); return ds; }
+function sheetTech(name, H){
+  const n=' '+String(name).toUpperCase().replace(/[^A-Z0-9]/g,' ')+' ';
+  if(/ (NR|5G|5GNR|NR5G) /.test(n)||/5G/.test(n)) return '5G';
+  if(/ (LTE|4G) /.test(n)||/LTE|4G/.test(n)) return '4G';
+  const hn=H.map(norm);
+  if(hn.some(h=>/GNODEB|GNBID|NARFCN|SSB/.test(h))) return '5G';
+  if(hn.some(h=>/ENODEB|ENBID|EARFCN/.test(h))) return '4G';
+  return null;
+}
+function sigOf(ds){ const s=ds.full.map(norm).join('|'); let h=5381; for(let i=0;i<s.length;i++) h=((h<<5)+h+s.charCodeAt(i))|0; return 'azimuta.cols.'+(h>>>0).toString(36)+'.'+ds.full.length; }
+function savedMap(ds){ try{ return JSON.parse(localStorage.getItem(sigOf(ds))||'null'); }catch(e){ return null; } }
+function resolveSheet(ds){
+  const sv=savedMap(ds);
+  const tech=(sv&&sv.tech)||sheetTech(ds.name, ds.full);
+  const hn=ds.full.map(norm), m={};
+  for(const f in FIELDS){
+    if(sv&&sv.m&&(f in sv.m)){ m[f]=sv.m[f]; continue; }
+    m[f]=-1;
+    for(const a of aliases(f,tech)){ const i=hn.indexOf(norm(a)); if(i>=0){ m[f]=i; break; } }
+  }
+  return {m, tech};
+}
+// no app nativo, colunas escolhidas que nao vieram no cells.json sao buscadas no celular
+async function ensureCols(ds, m){
+  const need=[...new Set(Object.values(m).filter(i=>i>=0 && !ds.pos.has(i)))];
+  if(!need.length || !ds.native) return;
+  const j=await fetch('/data/cols?s='+ds.k+'&c='+need.join(',')).then(r=>{ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); });
+  for(let r=0;r<ds.rows.length;r++){ const add=j.rows[r]||[]; for(let q=0;q<need.length;q++) ds.rows[r].push(add[q]===undefined?null:add[q]); }
+  for(const fi of need){ ds.pos.set(fi, ds.idx.length); ds.idx.push(fi); }
+}
+function buildCells(ds, R){
+  const P={}; for(const f in R.m){ const fi=R.m[f]; P[f]=(fi>=0&&ds.pos.has(fi))?ds.pos.get(fi):-1; }
+  const out=[];
+  for(let i=0;i<ds.rows.length;i++){
+    const r=ds.rows[i]; const g=f=>(P[f]>=0? r[P[f]]:null);
+    let tech=R.tech;
+    if(P.tech>=0){ const v=String(g('tech')||'').toUpperCase(); if(/5G|NR/.test(v)) tech='5G'; else if(/4G|LTE/.test(v)) tech='4G'; }
+    if(!tech) tech='4G';
+    const geo=fixGeo(coord(g('lat')),coord(g('lng')));
+    const id=str(g('id'));
+    out.push({
+      tech, _i:i, _ds:ds,
+      site:str(g('site'))||id, city:str(g('city')), cell:str(g('cell')), id, cellid:str(g('cellid')),
+      pci:cv(g('pci')), band:str(g('band')), bandind:str(g('bandind')), earfcn:cv(g('earfcn')), tac:cv(g('tac')),
+      az:num(g('az')), height:cv(g('height')), etilt:cv(g('etilt')), mtilt:cv(g('mtilt')), dt:cv(g('dt')),
+      ant:str(g('ant')), bw:str(g('bw')), dup:str(g('dup')), ssb:cv(g('ssb')), scs:cv(g('scs')),
+      slotA:str(g('slotA')), slotS:str(g('slotS')), beam:str(g('beam')),
+      lat:geo?geo[0]:null, lng:geo?geo[1]:null, valid_geo:!!geo
+    });
+  }
+  return out;
+}
+// linha completa (todas as colunas) - nativo busca sob demanda; navegador usa a memoria
+function rowOf(ds,i){
+  if(ds.native) return fetch('/data/row?s='+ds.k+'&i='+i).then(r=>r.json());
+  return Promise.resolve(ds.rows[i]);
+}
+function fullRow(c){ return rowOf(c._ds, c._i); }
+
+// ---------- estado ----------
+let SHEETS=[], cells=[], filtered=[], fileName='', baseLabel='';
+
+// ---------- mapa ----------
+let map, layer, renderer, labelLayer;
+const LABEL_ZOOM=14, LABEL_MAX=250;
+const C4='#ffd60a', C5='#8a2be2';
+const BANDPAL=['#e6194b','#3cb44b','#4363d8','#f58231','#911eb4','#00bcd4','#ff4081','#7cb342','#29b6f6','#ffc107','#ff7043','#ab47bc','#26a69a','#8d6e63','#ec407a','#5c6bc0','#d4e157','#6d4c41'];
+let bandColorMap={};
+function buildBandColors(){ const m={}; cells.forEach(c=>{ const k=(c.band||'').trim()||'(vazio)'; if(!(k in m)) m[k]=BANDPAL[Object.keys(m).length%BANDPAL.length]; }); bandColorMap=m; }
+function color(c){ if($('fcolor').value==='band'){ const k=(c.band||'').trim()||'(vazio)'; return bandColorMap[k]||'#bbbbbb'; } return c.tech==='4G'?C4:C5; }
+function buildCityList(){
+  const grp={};
+  for(const c of cells){ const raw=(c.city||'').trim(); if(!raw) continue; const k=raw.toUpperCase(); if(!grp[k]) grp[k]={spells:{},total:0}; grp[k].spells[raw]=(grp[k].spells[raw]||0)+1; grp[k].total++; }
+  const arr=[];
+  for(const k in grp){ let best='',bc=-1; for(const sp in grp[k].spells){ if(grp[k].spells[sp]>bc){ bc=grp[k].spells[sp]; best=sp; } } arr.push({k,display:best,count:grp[k].total}); }
+  return arr.sort((a,b)=>b.count-a.count);
+}
+function populateCitySelect(){
+  const sel=$('fcity'); const list=buildCityList();
+  sel.innerHTML='';
+  const o0=document.createElement('option'); o0.value=''; o0.textContent='Todas as cidades ('+list.length+')'; sel.appendChild(o0);
+  for(const it of list){ const o=document.createElement('option'); o.value=it.k; o.textContent=it.display+' ('+fmt(it.count)+')'; sel.appendChild(o); }
+}
+function destPoint(lat,lng,bearingDeg,distM){
+  const R=6378137, rad=Math.PI/180;
+  const brng=bearingDeg*rad, p1=lat*rad, l1=lng*rad, d=distM/R;
+  const p2=Math.asin(Math.sin(p1)*Math.cos(d)+Math.cos(p1)*Math.sin(d)*Math.cos(brng));
+  const l2=l1+Math.atan2(Math.sin(brng)*Math.sin(d)*Math.cos(p1), Math.cos(d)-Math.sin(p1)*Math.sin(p2));
+  return [p2/rad, l2/rad];
+}
+function sectorPoly(lat,lng,az,R){
+  const H=26, pts=[[lat,lng]];
+  for(const b of [az-H,az-H/2,az,az+H/2,az+H]) pts.push(destPoint(lat,lng,b,R));
+  pts.push([lat,lng]);
+  return pts;
+}
+function popupHTML(c){
+  const rows=[];
+  const add=(l,v)=>{ if(v!==null&&v!==undefined&&String(v)!=='') rows.push('<tr><td>'+esc(l)+'</td><td>'+esc(String(v))+'</td></tr>'); };
+  add('Tecnologia',c.tech); add('Cidade',c.city); add('Site',c.site); add('Celula',c.cell);
+  add(c.tech==='4G'?'eNodeB':'gNodeB',c.id); add('Cell ID',c.cellid);
+  add('PCI',c.pci); add('Banda',c.band); add('Band Index',c.bandind);
+  add(c.tech==='4G'?'EARFCN':'NARFCN',c.earfcn);
+  if(c.ssb!=null) add('NARFCN SSB',c.ssb);
+  add('TAC',c.tac); add('Azimuth',c.az); add('Altura (m)',c.height);
+  add('ETilt',c.etilt); add('MTilt',c.mtilt); if(c.dt!=null) add('Digital Tilt',c.dt);
+  add('Antena',c.ant); add('BW',c.bw); add('Duplex',c.dup);
+  if(c.scs!=null) add('SCS (kHz)',c.scs); if(c.slotA) add('Slot Assign.',c.slotA); if(c.slotS) add('Slot Structure',c.slotS);
+  if(c.beam) add('Beam Scenario',c.beam);
+  add('Latitude',c.lat); add('Longitude',c.lng);
+  const n=c._ds.full.length;
+  return '<div class="pp"><div class="pph" style="color:'+color(c)+'">'+esc(c.tech)+' · '+esc(c.cell||c.id||('celula '+c.cellid))+'</div>'+
+    '<div class="ppdist"></div>'+
+    '<div class="ppnav"><button type="button" class="btnNav">Navegar ate o site</button><button type="button" class="btnRoute">Linha ate mim</button><button type="button" class="btnReport">Relatório</button></div>'+
+    '<table class="ppt">'+rows.join('')+'</table>'+
+    '<div class="ppall"><button type="button" class="ppbtn">Ver todos os campos ('+n+')</button><div class="ppbody" style="display:none">carregando...</div></div></div>';
+}
+// popup montado so no toque (antes era montado para as 56 mil celulas na carga)
+function openCellPopup(c, latlng){ window.selectedCell=c; if(window.onCellSelected) onCellSelected(c);
+  // conteudo como elemento DOM: pop.update() preserva o estado (com string o Leaflet recriaria o HTML)
+  const el=document.createElement('div'); el.innerHTML=popupHTML(c);
+  const pop=L.popup({maxWidth:340, autoPanPaddingTopLeft:L.point(10,100), autoPanPaddingBottomRight:L.point(10,60)}).setLatLng(latlng||[c.lat,c.lng]).setContent(el).openOn(map);
+  const btn=el.querySelector('.ppbtn'), body=el.querySelector('.ppbody');
+  const dist=el.querySelector('.ppdist');
+  if(myPos) dist.textContent='Distancia ate voce: '+fmtDist(map.distance(myPos,[c.lat,c.lng]));
+  L.DomEvent.on(el.querySelector('.btnNav'),'click',ev=>{ L.DomEvent.stop(ev); navigateTo(c); });
+  L.DomEvent.on(el.querySelector('.btnReport'),'click',ev=>{ L.DomEvent.stop(ev); openReport(c); });
+  L.DomEvent.on(el.querySelector('.btnRoute'),'click',ev=>{ L.DomEvent.stop(ev); showLineTo(c, dist); });
+  let loaded=false;
+  L.DomEvent.on(btn,'click',ev=>{
+    L.DomEvent.stop(ev);
+    const show=body.style.display==='none';
+    body.style.display=show?'block':'none';
+    btn.textContent=(show?'Ocultar':'Ver todos os')+' campos ('+c._ds.full.length+')';
+    pop.update();
+    if(!show || loaded) return; loaded=true;
+    fullRow(c).then(v=>{
+      const H=c._ds.full; let h='<table class="ppt">';
+      for(let i=0;i<H.length;i++){ const x=v?v[i]:null; if(x===null||x===undefined||String(x)==='') continue; h+='<tr><td>'+esc(H[i])+'</td><td>'+esc(String(x))+'</td></tr>'; }
+      body.innerHTML=h+'</table>'; pop.update();
+    }).catch(e=>{ body.textContent='Falha ao ler os campos: '+e.message; });
+  });
+}
+const MAXSECTORS=1500;
+function drawMap(list, fit){
+  if(!map) return;
+  layer.clearLayers();
+  const mode=$('fmode').value;
+  const withGeo=list.filter(c=>c.valid_geo);
+  let usedMode=mode;
+  if(mode==='sectors' && withGeo.length>MAXSECTORS) usedMode='points';
+  const mult=parseFloat($('fradius').value)||0.25;
+  let R=1300*mult*Math.pow(2, Math.max(-5, Math.min(5, 15-map.getZoom())));
+  R=Math.max(40,Math.min(60000,R));
+  let drawn=0;
+  for(const c of withGeo){
+    const s5=c.tech==='5G', col=color(c), click=e=>openCellPopup(c,e.latlng);
+    if(usedMode==='sectors' && c.az!=null){
+      L.polygon(sectorPoly(c.lat,c.lng,c.az,R),{color:col,weight:s5?1.8:0.6,opacity:s5?0.95:0.85,fillColor:col,fillOpacity:s5?0.32:0.14,renderer}).on('click',click).addTo(layer);
+      L.polyline([[c.lat,c.lng],destPoint(c.lat,c.lng,c.az,R)],{color:col,weight:s5?1.8:1,opacity:s5?0.95:0.75,renderer}).on('click',click).addTo(layer);
+      L.circleMarker([c.lat,c.lng],{radius:s5?3.4:2.4,color:col,weight:1,fillOpacity:1,fillColor:col,renderer}).on('click',click).addTo(layer);
+    } else {
+      L.circleMarker([c.lat,c.lng],{radius:s5?3.6:3,color:col,weight:s5?2:1,fillOpacity:1,fillColor:col,renderer}).on('click',click).addTo(layer);
+    }
+    drawn++;
+  }
+  $('smapped').textContent=fmt(drawn);
+  drawSiteLabels();
+  if(fit && withGeo.length){
+    try{ map.fitBounds(L.latLngBounds(withGeo.map(c=>[c.lat,c.lng])),{maxZoom:13,padding:[40,40]}); }catch(e){}
+  }
+  const lg=$('legend');
+  if(lg){
+    if($('fcolor').value==='band'){
+      const cnt={};
+      for(const c of withGeo){ const k=(c.band||'').trim()||'(vazio)'; cnt[k]=(cnt[k]||0)+1; }
+      let html='<div style="font-weight:700;margin-bottom:3px">Por banda</div>';
+      const items=Object.keys(cnt).map(k=>[k,cnt[k]]).sort((a,b)=>b[1]-a[1]);
+      for(const [k,n] of items.slice(0,10)) html+='<div><span class="swatch" style="background:'+(bandColorMap[k]||'#bbb')+'"></span> '+esc(k)+' <span style="color:#8b97a8">('+fmt(n)+')</span></div>';
+      if(items.length>10) html+='<div style="color:#8b97a8">… '+(items.length-10)+' outras</div>';
+      lg.innerHTML=html+'<div id="modeNote" style="color:#8b97a8;font-size:11px;margin-top:3px"></div>';
+    } else {
+      lg.innerHTML='<div><span class="swatch" style="background:'+C4+'"></span> 4G (LTE)</div><div><span class="swatch" style="background:'+C5+'"></span> 5G (NR)</div><div id="modeNote" style="color:#8b97a8;font-size:11px;margin-top:3px"></div>';
+    }
+    $('modeNote').textContent=(usedMode!=='sectors'&&mode==='sectors')?('Muitos setores: exibindo pontos ('+fmt(withGeo.length)+'). Filtre p/ ver feixes.'):'';
+  }
+}
+
+// nome do site sobre o que esta filtrado, so com zoom proximo (para nao poluir)
+function drawSiteLabels(){
+  if(!map||!labelLayer) return;
+  labelLayer.clearLayers();
+  if(!$('flabels').checked || map.getZoom()<LABEL_ZOOM || !filtered.length) return;
+  const b=map.getBounds().pad(0.15), seen=new Set(); let n=0;
+  for(const c of filtered){
+    if(!c.valid_geo) continue;
+    const name=c.site||c.cell; if(!name) continue;
+    const key=name+'|'+c.lat.toFixed(4)+'|'+c.lng.toFixed(4); if(seen.has(key)) continue; seen.add(key);
+    if(!b.contains([c.lat,c.lng])) continue;
+    L.marker([c.lat,c.lng],{icon:L.divIcon({className:'sitelbl',html:'<span>'+esc(name)+'</span>',iconSize:[0,0]}),interactive:false,keyboard:false}).addTo(labelLayer);
+    if(++n>=LABEL_MAX) break;
+  }
+}
+
+// ---------- tabela ----------
+const SHOW_MAX=200;
+function renderTable(list){
+  const tb=$('tbody'); tb.innerHTML='';
+  const frag=document.createDocumentFragment();
+  for(let i=0;i<Math.min(list.length,SHOW_MAX);i++){
+    const c=list[i];
+    const tr=document.createElement('tr');
+    tr.innerHTML='<td class="'+(c.tech==='4G'?'tag4g':'tag5g')+'">'+c.tech+'</td><td>'+esc(c.site)+'</td><td>'+esc(c.cell)+'</td><td>'+esc(c.pci==null?'':c.pci)+'</td><td>'+esc(c.band)+'</td><td>'+esc(c.az==null?'':c.az)+'</td>';
+    tr.addEventListener('click',()=>{ if(c.valid_geo){ toggleSheet(false); map.flyTo([c.lat,c.lng],16); map.once('moveend',()=>openCellPopup(c)); } });
+    frag.appendChild(tr);
+  }
+  tb.appendChild(frag);
+  $('rcount').textContent=fmt(list.length);
+  $('rshown').textContent=list.length>SHOW_MAX?('Tabela mostrando '+SHOW_MAX+' de '+fmt(list.length)+' (toque numa linha p/ ir ao setor)'):'';
+}
+
+// ---------- filtro ----------
+function applyFilters(){
+  const t4g=$('f4g').checked, t5g=$('f5g').checked, onlyGeo=$('fgeo').checked;
+  const pci=$('fpci').value.toUpperCase().split(',').map(s=>s.trim()).filter(Boolean);
+  const band=$('fband').value.trim().toUpperCase();
+  const tac=$('ftac').value.trim().toUpperCase();
+  const site=$('fsite').value.trim().toUpperCase();
+  const city=$('fcity').value;
+  const list=[];
+  const any = pci.length || band || tac || site || city || $('fall').checked;
+  $('hint').style.display = any ? 'none' : 'block';
+  if(!any){
+    filtered=[]; renderTable([]); drawMap([], false); $('sfilt').textContent='0';
+    $('rshown').textContent='Nenhum filtro ativo: escolha cidade, site, PCI, banda ou TAC.';
+    return;
+  }
+  for(const c of cells){
+    if(c.tech==='4G'&&!t4g) continue;
+    if(c.tech==='5G'&&!t5g) continue;
+    if(onlyGeo && !c.valid_geo) continue;
+    if(pci.length){ const pc=(c.pci==null?'':String(c.pci)).toUpperCase(); if(!pci.includes(pc)) continue; }
+    if(band){ const bt=(c.band||'').toUpperCase(), bi=(c.bandind||'').toUpperCase(); if(!(bt.includes(band)||bi===band)) continue; }
+    if(tac){ const tc=(c.tac==null?'':String(c.tac)).toUpperCase(); if(tc!==tac) continue; }
+    if(site){ if(!(c.site||'').toUpperCase().includes(site)) continue; }
+    if(city){ if((c.city||'').trim().toUpperCase()!==city) continue; }
+    list.push(c);
+  }
+  filtered=list; renderTable(list); drawMap(list, true);
+  $('sfilt').textContent=fmt(list.length);
+}
+let ft=null; function applyFiltersSoon(){ clearTimeout(ft); ft=setTimeout(applyFilters,350); }
+
+function updateBaseStats(){
+  let n4=0,n5=0,ng=0; for(const c of cells){ if(c.tech==='4G') n4++; else n5++; if(!c.valid_geo) ng++; }
+  $('s4g').textContent=fmt(n4); $('s5g').textContent=fmt(n5); $('snogeo').textContent=fmt(ng);
+}
+
+// ---------- mapa base ----------
+function bootMap(){
+  map=L.map('map',{zoomControl:true, preferCanvas:true});
+  map.zoomControl.setPosition('topright');
+  renderer=L.canvas({padding:0.5, tolerance:6});
+  const lab=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',{maxZoom:19});
+  const tra=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',{maxZoom:19});
+  const B={
+    sat:[L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Imagens: Esri, Maxar, Earthstar Geographics'}), lab, tra],
+    claro:[L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Base: Esri, Esri Community'}), lab, tra],
+    osm:[L.tileLayer('https://server.arcgisonline.com/arcgis/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Base: Esri, TomTom, Garmin'})]
+  };
+  let curBase=null;
+  window.setBase=function(key){ if(!B[key]) return; if(curBase) curBase.forEach(l=>map.removeLayer(l)); curBase=B[key]; curBase.forEach(l=>l.addTo(map)); };
+  window.setBase('sat');
+  layer=L.layerGroup().addTo(map);
+  labelLayer=L.layerGroup().addTo(map);
+  let lt=null; map.on('moveend',()=>{ clearTimeout(lt); lt=setTimeout(drawSiteLabels,150); });
+  map.setView([-15.8,-47.9],4);
+  let zt=null;
+  map.on('zoomend',()=>{ clearTimeout(zt); zt=setTimeout(()=>drawMap(filtered),250); });
+  const bc=L.control({position:'topright'});
+  bc.onAdd=function(){ const d=L.DomUtil.create('div','basectl'); d.innerHTML='<span>Base</span><select id="fbase"><option value="sat">Satelite</option><option value="claro">Claro</option><option value="osm">Padrao</option></select>'; L.DomEvent.disableClickPropagation(d); return d; };
+  bc.addTo(map);
+  $('fbase').addEventListener('change',e=>setBase(e.target.value));
+  const lc=L.control({position:'topright'});
+  lc.onAdd=function(){
+    const d=L.DomUtil.create('div','leaflet-bar locbtn'); d.id='btnLoc'; d.title='Minha localizacao (GPS)';
+    d.innerHTML='<svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="4" stroke="#333" stroke-width="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3" stroke="#333" stroke-width="2" stroke-linecap="round"/></svg>';
+    L.DomEvent.disableClickPropagation(d); L.DomEvent.on(d,'click',toggleGps); return d;
+  };
+  lc.addTo(map);
+  map.on('locationfound',onLocFound);
+  map.on('locationerror',e=>{ gpsOn=false; $('btnLoc').classList.remove('on'); alert('Nao foi possivel obter a localizacao: '+e.message+'\nVerifique se o GPS esta ligado e se o app tem permissao de localizacao.'); });
+  const lg=L.control({position:'bottomleft'});
+  lg.onAdd=function(){ const d=L.DomUtil.create('div','legend'); d.id='legend'; return d; };
+  lg.addTo(map);
+}
+
+// ---------- GPS / navegacao ----------
+let myPos=null, myMarker=null, myAcc=null, gpsOn=false, firstFix=false, lineLayer=null, lineCell=null;
+function fmtDist(m){ return m<1000? Math.round(m)+' m' : (m/1000).toFixed(m<10000?1:0).replace('.',',')+' km'; }
+function toggleGps(){
+  if(gpsOn){ map.stopLocate(); gpsOn=false; $('btnLoc').classList.remove('on'); return; }
+  gpsOn=true; firstFix=true; $('btnLoc').classList.add('on');
+  map.locate({watch:true, enableHighAccuracy:true, setView:false, maximumAge:5000, timeout:20000});
+}
+function onLocFound(e){
+  myPos=e.latlng;
+  if(!myMarker){
+    myAcc=L.circle(myPos,{radius:e.accuracy,color:'#2b8cff',weight:1,fillOpacity:.12,interactive:false}).addTo(map);
+    myMarker=L.circleMarker(myPos,{radius:7,color:'#fff',weight:2,fillColor:'#2b8cff',fillOpacity:1}).addTo(map).bindPopup('Voce esta aqui');
+  } else { myMarker.setLatLng(myPos); myAcc.setLatLng(myPos).setRadius(e.accuracy); }
+  if(firstFix){ firstFix=false; map.flyTo(myPos, Math.max(map.getZoom(),14)); }
+  if(lineCell) drawLine(lineCell);
+}
+function drawLine(c){
+  if(lineLayer) map.removeLayer(lineLayer);
+  if(!myPos) return;
+  const d=map.distance(myPos,[c.lat,c.lng]);
+  lineLayer=L.polyline([myPos,[c.lat,c.lng]],{color:'#2b8cff',weight:3,dashArray:'8 8',interactive:false}).addTo(map)
+    .bindTooltip(fmtDist(d),{permanent:true,direction:'center',className:''});
+}
+function showLineTo(c, distEl){
+  if(!myPos){ if(!gpsOn) toggleGps(); if(distEl) distEl.textContent='Obtendo sua localizacao (GPS)...'; lineCell=c; return; }
+  lineCell=c; map.closePopup(); drawLine(c);
+  if(distEl) distEl.textContent='Distancia ate voce: '+fmtDist(map.distance(myPos,[c.lat,c.lng]));
+  map.fitBounds(L.latLngBounds([myPos,[c.lat,c.lng]]),{padding:[60,60],maxZoom:16});
+}
+function navigateTo(c){
+  const label=(c.site||c.cell||'Site')+(c.tech?' '+c.tech:'');
+  if(window.Android && Android.navigate){ Android.navigate(c.lat, c.lng, label); return; }
+  window.open('https://www.google.com/maps/dir/?api=1&destination='+c.lat+','+c.lng+'&travelmode=driving','_blank');
+}
+
+// ---------- dados prontos ----------
+function afterDatasetLoaded(label){
+  buildBandColors();
+  populateCitySelect();
+  fileName=label;
+  $('fileLabel').textContent=label;
+  $('overlay').style.display='none';
+  $('app').style.display='block';
+  if(!map) bootMap();
+  map.invalidateSize();
+  updateBaseStats();
+  // enquadra o mapa na area da EP carregada
+  let s=90,w=180,n=-90,e=-180,k=0;
+  for(const c of cells){ if(!c.valid_geo) continue; k++; if(c.lat<s)s=c.lat; if(c.lat>n)n=c.lat; if(c.lng<w)w=c.lng; if(c.lng>e)e=c.lng; }
+  if(k) map.fitBounds([[s,w],[n,e]],{padding:[30,30]});
+  applyFilters();
+  if(!filtered.length) toggleSheet(true);
+  setTimeout(()=>map.invalidateSize(),300);
+}
+
+// ---------- carga ----------
+function msg(m, isErr, busy){ const el=$('msg'); el.className=isErr?'err':''; el.innerHTML=(busy?'<span class="spin"></span>':'')+esc(m||''); }
+function setBusy(b){ $('btnLoad').disabled=b; $('btnBack').disabled=b; }
+
+// Junta as abas que tem latitude/longitude; se nenhuma for reconhecida, pede as colunas ao usuario
+async function datasetsReady(list, label, base){
+  SHEETS=list.filter(d=>d.rows.length>0 && d.full.length>0);
+  baseLabel=base||label;
+  if(!SHEETS.length){ setBusy(false); msg('Nenhuma aba com dados foi encontrada no arquivo.',true); return; }
+  await finalize(label);
+}
+async function finalize(label){
+  const use=[];
+  for(const ds of SHEETS){ const R=resolveSheet(ds); if(R.m.lat>=0&&R.m.lng>=0) use.push([ds,R]); }
+  if(!use.length){ setBusy(false); msg(''); openColMap(label,'Nao reconheci as colunas de latitude e longitude desta planilha. Escolha abaixo quais colunas usar.'); return; }
+  msg('Montando o mapa...',false,true);
+  let all=[];
+  for(const [ds,R] of use){ await ensureCols(ds,R.m); all=all.concat(buildCells(ds,R)); }
+  cells=all; setBusy(false); msg(''); saveBase(label);
+  const ign=SHEETS.length-use.length;
+  afterDatasetLoaded(label+(ign?' · '+use.length+' aba(s) usada(s)':''));
+}
+
+// ---------- escolha manual de colunas ----------
+let cmLabel='';
+function openColMap(label, text){
+  cmLabel=label; $('cmMsg').textContent=text;
+  const sel=$('cmSheet'); sel.innerHTML='';
+  SHEETS.forEach((ds,i)=>{ const o=document.createElement('option'); o.value=i; o.textContent=ds.name+' ('+fmt(ds.rows.length)+' linhas)'; sel.appendChild(o); });
+  const first=SHEETS.findIndex(ds=>{ const R=resolveSheet(ds); return R.m.lat<0||R.m.lng<0; });
+  sel.value=String(first>=0?first:0);
+  fillColMap();
+  $('colmap').style.display='block'; $('colmap').scrollTop=0;
+}
+async function fillColMap(){
+  const ds=SHEETS[+$('cmSheet').value]; if(!ds) return;
+  const R=resolveSheet(ds), sv=savedMap(ds);
+  $('cmTech').value=(sv&&sv.tech)||'';
+  let sample=null; try{ sample=await rowOf(ds,0); }catch(e){}
+  const box=$('cmFields'); box.innerHTML='';
+  for(const f of MAP_UI){
+    const F=FIELDS[f], d=document.createElement('div'); d.className='frow';
+    let h='<label>'+esc(F.label)+(F.req?' <b>*</b>':'')+'</label><select data-f="'+f+'"><option value="-1">(nenhuma)</option>';
+    ds.full.forEach((name,i)=>{ const ex=sample&&sample[i]!=null&&String(sample[i])!==''?' — ex: '+String(sample[i]).slice(0,24):''; h+='<option value="'+i+'"'+(R.m[f]===i?' selected':'')+'>'+esc((name||'(coluna '+(i+1)+')')+ex)+'</option>'; });
+    d.innerHTML=h+'</select>'; box.appendChild(d);
+  }
+}
+$('cmSheet').addEventListener('change',fillColMap);
+$('cmOk').addEventListener('click',()=>{
+  const ds=SHEETS[+$('cmSheet').value]; const m={};
+  document.querySelectorAll('#cmFields select').forEach(s=>{ m[s.dataset.f]=+s.value; });
+  if(m.lat<0||m.lng<0){ alert('Escolha as colunas de Latitude e Longitude.'); return; }
+  localStorage.setItem(sigOf(ds), JSON.stringify({tech:$('cmTech').value||null, m}));
+  $('colmap').style.display='none';
+  finalize(cmLabel).catch(e=>msg('Falha: '+e.message,true));
+});
+$('cmCancel').addEventListener('click',()=>{ $('colmap').style.display='none'; if(!cells.length){ $('overlay').style.display='flex'; msg('Carregamento cancelado: colunas nao definidas.',true); } });
+$('btnCols').addEventListener('click',()=>{ if(SHEETS.length) openColMap(fileName,'Confira ou altere as colunas usadas. Escolha a aba e as colunas e toque em "Usar estas colunas".'); });
+
+// 1) App Android: leitura nativa em streaming (rapida e com pouca memoria)
+window.EPNative={
+  progress(m){ msg(m,false,true); },
+  cancel(){ setBusy(false); msg(''); },
+  fail(m){ setBusy(false); msg('Falha ao ler o arquivo: '+m, true); },
+  done(name, ms){
+    msg('Montando o mapa...',false,true);
+    fetch('/data/cells.json').then(r=>{ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
+      .then(j=>datasetsReady(j.sheets.map((sh,k)=>mkDs(k,sh,true)), name+' ('+(ms/1000).toFixed(1)+' s)', name))
+      .catch(e=>EPNative.fail(e.message));
+  }
+};
+
+// 2) Navegador comum (teste no PC): SheetJS / leitor de CSV proprio
+function loadScript(src){ return new Promise((res,rej)=>{ const s=document.createElement('script'); s.src=src; s.onload=res; s.onerror=()=>rej(new Error('nao carregou '+src)); document.head.appendChild(s); }); }
+function readBuf(file){ return new Promise((res,rej)=>{ const fr=new FileReader(); fr.onload=e=>res(new Uint8Array(e.target.result)); fr.onerror=()=>rej(fr.error||new Error('erro de leitura')); fr.readAsArrayBuffer(file); }); }
+function decodeText(buf){ try{ return new TextDecoder('utf-8',{fatal:true}).decode(buf); }catch(e){ return new TextDecoder('windows-1252').decode(buf); } }
+function parseCSV(text){
+  if(text.charCodeAt(0)===0xFEFF) text=text.slice(1);
+  const fl=text.slice(0,text.indexOf('\n')>0?text.indexOf('\n'):text.length);
+  const cnt=ch=>fl.split(ch).length-1; const sc=cnt(';'), cc=cnt(','), tc=cnt('\t');
+  const D=(sc>=cc&&sc>=tc&&sc>0)?';':(tc>cc?'\t':',');
+  const rows=[]; let row=[], f='', q=false, quoted=false;
+  const val=()=>{ let s=quoted?f:f.trim(); if(s==='') return null; if(!quoted&&/^-?(0|[1-9]\d{0,14})(\.\d+)?$/.test(s)) return Number(s); return s; };
+  for(let i=0;i<=text.length;i++){
+    const c=i<text.length?text[i]:'\n';
+    if(q){ if(c==='"'){ if(text[i+1]==='"'){ f+='"'; i++; } else q=false; } else f+=c; continue; }
+    if(c==='"'&&f===''&&!quoted){ q=true; quoted=true; continue; }
+    if(c===D){ row.push(val()); f=''; quoted=false; continue; }
+    if(c==='\r') continue;
+    if(c==='\n'){ row.push(val()); f=''; quoted=false; if(row.some(v=>v!==null)) rows.push(row); row=[]; continue; }
+    f+=c;
+  }
+  return rows;
+}
+async function loadInBrowser(f){
+  setBusy(true);
+  try{
+    msg('Lendo '+f.name+'...',false,true);
+    const t0=Date.now();
+    const buf=await readBuf(f);
+    await new Promise(r=>setTimeout(r,30));
+    let sheets;
+    if(/\.(csv|txt)$/i.test(f.name)){
+      sheets=[{name:f.name.replace(/\.\w+$/,''), aoa:parseCSV(decodeText(buf))}];
+    } else {
+      if(typeof XLSX==='undefined') await loadScript('lib/xlsx.full.min.js');
+      const wb=XLSX.read(buf,{type:'array',dense:true,cellText:false,cellNF:false,cellStyles:false,cellHTML:false,cellFormula:false});
+      sheets=wb.SheetNames.map(n=>({name:n, aoa:XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:true,defval:null,blankrows:false})}));
+    }
+    const list=sheets.map((s,k)=>{
+      const aoa=s.aoa.filter(r=>r&&r.some(v=>v!==null&&v!==undefined&&String(v).trim()!==''));
+      const header=(aoa[0]||[]).map(h=>(h===null||h===undefined)?'':String(h));
+      return mkDs(k,{name:s.name, header, idx:header.map((_,i)=>i), rows:aoa.slice(1)},false);
+    });
+    await datasetsReady(list, f.name+' ('+((Date.now()-t0)/1000).toFixed(1)+' s)', f.name);
+  }catch(e){ msg('Falha ao ler o arquivo: '+e.message,true); }
+  finally{ setBusy(false); $('fComplete').value=''; }
+}
+
+$('btnLoad').addEventListener('click',()=>{
+  if(IS_NATIVE){ setBusy(true); msg('Escolha o arquivo...',false,true); Android.pickEP(JSON.stringify(WANTED)); }
+  else $('fComplete').click();
+});
+$('fComplete').addEventListener('change',e=>{ const f=e.target.files[0]; if(f) loadInBrowser(f); });
+$('btnNew').addEventListener('click',()=>{ $('btnBack').style.display='block'; msg(''); $('overlay').style.display='flex'; });
+$('btnBack').addEventListener('click',()=>{ $('overlay').style.display='none'; });
+
+// ---------- eventos dos filtros ----------
+function toggleSheet(open){ const sh=$('sheet'); const o=(open===undefined)?!sh.classList.contains('open'):open; sh.classList.toggle('open',o); $('app').classList.toggle('sheet-open',o); }
+$('btnSheet').addEventListener('click',()=>toggleSheet());
+$('sheetbar').addEventListener('click',()=>toggleSheet());
+$('btnApply').addEventListener('click',applyFilters);
+['fpci','fband','ftac','fsite'].forEach(id=>$(id).addEventListener('input',applyFiltersSoon));
+['f4g','f5g','fgeo','fcity','fall'].forEach(id=>$(id).addEventListener('change',applyFilters));
+$('flabels').addEventListener('change',drawSiteLabels);
+$('fmode').addEventListener('change',()=>drawMap(filtered));
+$('fcolor').addEventListener('change',()=>drawMap(filtered));
+$('fradius').addEventListener('input',()=>{ $('fradiusv').textContent=$('fradius').value+'x'; drawMap(filtered); });
+$('btnReset').addEventListener('click',()=>{
+  $('f4g').checked=true; $('f5g').checked=true; $('fgeo').checked=true;
+  $('fpci').value=''; $('fband').value=''; $('ftac').value=''; $('fsite').value=''; $('fcity').value='';
+  $('fmode').value='sectors'; $('fcolor').value='tech'; $('fradius').value='0.25'; $('fradiusv').textContent='0.25x'; $('fall').checked=false; $('flabels').checked=true;
+  applyFilters();
+});
+
+// ---------- CSV do filtro atual ----------
+$('btnCsv').addEventListener('click',()=>{
+  if(!filtered.length){ alert('Nenhum resultado no filtro atual para exportar.'); return; }
+  const cols=[['tech','Tecnologia'],['city','Cidade'],['site','Site'],['cell','Celula'],['id','EnodeB_GnodeB'],['cellid','Cell_ID'],['pci','PCI'],['band','Banda'],['bandind','Band_Index'],['earfcn','EARFCN_NARFCN'],['ssb','NARFCN_SSB'],['tac','TAC'],['az','Azimuth'],['height','Altura_m'],['etilt','ETilt'],['mtilt','MTilt'],['dt','Digital_Tilt'],['ant','Antena'],['bw','BW'],['dup','Duplex'],['scs','SCS_kHz'],['slotA','Slot_Assignment'],['slotS','Slot_Structure'],['beam','Beam_Scenario'],['lat','Latitude'],['lng','Longitude']];
+  const q=v=>{ let s=(v===null||v===undefined)?'':String(v); if(/[";\n]/.test(s)) s='"'+s.replace(/"/g,'""')+'"'; return s; };
+  const lines=[cols.map(c=>q(c[1])).join(';')];
+  for(const cell of filtered) lines.push(cols.map(c=>q(cell[c[0]])).join(';'));
+  const fname='Azimuta_filtro_'+new Date().toISOString().slice(0,10)+'.csv';
+  const content='﻿'+lines.join('\r\n');
+  if(window.Android && Android.saveCSV){ if(Android.saveCSV(fname,content)) return; }
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([content],{type:'text/csv;charset=utf-8'}));
+  a.download=fname; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+});
+
+
+// ===== v1.2: IndexedDB, base salva, bússola+declinação, relatórios =====
+function idb(){return new Promise((res,rej)=>{const r=indexedDB.open('azimuta-ep',1);r.onupgradeneeded=()=>{r.result.createObjectStore('kv');r.result.createObjectStore('reports',{keyPath:'id',autoIncrement:true});};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});}
+async function idbPut(store,val,key){const db=await idb();return new Promise((res,rej)=>{const tx=db.transaction(store,'readwrite');const rq=key!==undefined?tx.objectStore(store).put(val,key):tx.objectStore(store).put(val);rq.onsuccess=()=>res(rq.result);rq.onerror=()=>rej(rq.error);});}
+async function idbGet(store,key){const db=await idb();return new Promise((res,rej)=>{const rq=db.transaction(store).objectStore(store).get(key);rq.onsuccess=()=>res(rq.result);rq.onerror=()=>rej(rq.error);});}
+async function idbAll(store){const db=await idb();return new Promise((res,rej)=>{const rq=db.transaction(store).objectStore(store).getAll();rq.onsuccess=()=>res(rq.result||[]);rq.onerror=()=>rej(rq.error);});}
+async function idbDel(store,key){const db=await idb();return new Promise((res,rej)=>{const rq=db.transaction(store,'readwrite').objectStore(store).delete(key);rq.onsuccess=()=>res();rq.onerror=()=>rej(rq.error);});}
+// --- base salva ---
+let restoringBase=false;
+async function saveBase(label){
+  if(restoringBase) return;
+  try{
+    const data={label:label,when:new Date().toISOString(),sheets:SHEETS.map(d=>({name:d.name,header:d.full,idx:d.idx,rows:d.rows}))};
+    await idbPut('kv',data,'base'); $('btnClearBase').style.display='block';
+  }catch(e){ msg('Aviso: não foi possível salvar a base no aparelho ('+e.message+'). Ela funciona nesta sessão, mas precisará ser carregada de novo ao reabrir.',true); }
+}
+async function restoreBase(){
+  try{
+    const data=await idbGet('kv','base'); if(!data||!data.sheets||!data.sheets.length) return;
+    $('btnClearBase').style.display='block';
+    restoringBase=true; msg('Recarregando base salva: '+data.label+'...',false,true);
+    await datasetsReady(data.sheets.map((sh,k)=>mkDs(k,sh,false)), data.label+' (base salva)', data.label);
+  }catch(e){ msg('Base salva não pôde ser recarregada: '+e.message,true); }
+  finally{ restoringBase=false; }
+}
+$('btnClearBase').addEventListener('click',async()=>{ if(!confirm('Apagar a base salva no aparelho?'))return; try{await idbDel('kv','base');}catch(e){} $('btnClearBase').style.display='none'; msg('Base salva apagada. Carregue uma EP para salvar outra.'); });
+// --- bússola + declinação ---
+let decl=parseFloat(localStorage.getItem('azimuta.decl')||'-22'); if(!isFinite(decl))decl=-22;
+$('declInput').value=decl;
+$('declInput').addEventListener('change',()=>{const v=parseFloat($('declInput').value);if(isFinite(v)){decl=v;localStorage.setItem('azimuta.decl',String(v));updateCompassUI();}});
+let compMag=null, compOn=false, compLine=null;
+const norm360=d=>((d%360)+360)%360;
+const compTrue=()=>compMag===null?null:norm360(compMag+decl);
+function angDiff(a,b){let d=norm360(a-b);return d>180?d-360:d;}
+function updateCompassUI(){
+  $('compMag').textContent=compMag===null?'--':Math.round(compMag);
+  const t=compTrue(); $('compTrue').textContent=t===null?'--':Math.round(t);
+  const c=window.selectedCell;
+  if(t!==null&&c&&c.az!=null){const d=angDiff(t,c.az);$('compDiff').textContent='Setor '+(c.cell||c.site||'')+': azimute '+Math.round(c.az)+'° · diferença '+(d>=0?'+':'')+d.toFixed(0)+'°';}
+  else $('compDiff').textContent=c?'Toque num setor com azimute para comparar.':'';
+  if(map&&myPos&&t!==null){
+    const end=destPoint(myPos.lat,myPos.lng,t,350);
+    if(compLine)compLine.setLatLngs([myPos,end]);else compLine=L.polyline([myPos,end],{color:'#ff4081',weight:4,interactive:false}).addTo(map);
+  }
+}
+window.onCellSelected=function(){updateCompassUI();};
+function onOrient(e){
+  let h=null;
+  if(typeof e.webkitCompassHeading==='number'&&isFinite(e.webkitCompassHeading))h=e.webkitCompassHeading;
+  else if(e.alpha!==null&&e.alpha!==undefined)h=norm360(360-e.alpha);
+  if(h===null){$('compStatus').textContent='sensor sem leitura';return;}
+  compMag=h; $('compStatus').textContent='ao vivo'; updateCompassUI();
+}
+async function toggleCompass(){
+  if(compOn){window.removeEventListener('deviceorientationabsolute',onOrient);window.removeEventListener('deviceorientation',onOrient);compOn=false;$('btnCompToggle').textContent='Ativar bússola';$('compStatus').textContent='desligada';if(compLine&&map){map.removeLayer(compLine);compLine=null;}return;}
+  if(!window.DeviceOrientationEvent){$('compStatus').textContent='este aparelho/navegador não expõe bússola';alert('Bússola não disponível neste aparelho ou WebView.');return;}
+  try{
+    if(typeof DeviceOrientationEvent.requestPermission==='function'){const p=await DeviceOrientationEvent.requestPermission();if(p!=='granted'){$('compStatus').textContent='permissão negada';return;}}
+  }catch(e){$('compStatus').textContent='permissão negada: '+e.message;return;}
+  window.addEventListener('deviceorientationabsolute',onOrient);window.addEventListener('deviceorientation',onOrient);
+  compOn=true;$('btnCompToggle').textContent='Desligar bússola';$('compStatus').textContent='aguardando sensor... (mova o celular em 8 p/ calibrar)';
+  if(!gpsOn&&map)toggleGps();
+}
+$('btnCompass').addEventListener('click',()=>{const p=$('compassPanel');p.style.display=p.style.display==='block'?'none':'block';});
+$('btnCompToggle').addEventListener('click',toggleCompass);
+// --- relatórios de campo ---
+let repPhotoData='';
+function openReport(c){
+  if(c)window.selectedCell=c;
+  const cell=window.selectedCell;
+  $('repCell').textContent=cell?('Célula: '+(cell.cell||'')+' · Site '+(cell.site||'')+' · '+cell.tech+' · PCI '+(cell.pci==null?'':cell.pci)+' · Azimute EP '+(cell.az==null?'--':cell.az)+'°'):'Nenhuma célula selecionada. Toque num setor no mapa primeiro.';
+  const t=compTrue(); if(t!==null)$('repAz').value=Math.round(t);
+  $('reportModal').style.display='block'; listReports();
+}
+window.openReport=openReport;
+$('btnReports').addEventListener('click',()=>openReport());
+$('repClose').addEventListener('click',()=>$('reportModal').style.display='none');
+$('repPhoto').addEventListener('change',e=>{
+  const f=e.target.files[0]; if(!f)return;
+  const img=new Image(); img.onload=()=>{const sc=Math.min(1,1280/Math.max(img.width,img.height));const cv=document.createElement('canvas');cv.width=Math.round(img.width*sc);cv.height=Math.round(img.height*sc);cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);repPhotoData=cv.toDataURL('image/jpeg',0.82);URL.revokeObjectURL(img.src);};
+  img.src=URL.createObjectURL(f);
+});
+$('repSave').addEventListener('click',async()=>{
+  const c=window.selectedCell||{};
+  const rep={when:new Date().toISOString(),site:c.site||'',cell:c.cell||'',tech:c.tech||'',pci:c.pci==null?'':c.pci,band:c.band||'',azEP:c.az==null?'':c.az,azMedido:$('repAz').value,declinacao:decl,obs:$('repObs').value,lat:myPos?myPos.lat:'',lng:myPos?myPos.lng:'',cellLat:c.lat||'',cellLng:c.lng||'',photo:repPhotoData};
+  try{await idbPut('reports',rep);repPhotoData='';$('repPhoto').value='';$('repObs').value='';alert('Relatório salvo no aparelho.');listReports();}
+  catch(e){alert('Falha ao salvar (espaço?): '+e.message);}
+});
+async function listReports(){
+  let reps=[];try{reps=await idbAll('reports');}catch(e){}
+  reps.sort((a,b)=>b.when.localeCompare(a.when));
+  $('repList').innerHTML=reps.length?reps.map(r=>'<div class="repitem"><b>'+esc(r.cell||r.site||'sem célula')+'</b> · '+esc(new Date(r.when).toLocaleString('pt-BR'))+'<br>Az medido: '+esc(r.azMedido)+'° (EP: '+esc(r.azEP)+'°) · GPS: '+esc(r.lat)+', '+esc(r.lng)+'<br>'+esc(r.obs)+(r.photo?'<img src="'+r.photo+'">':'')+'<br><button class="btn ghost" onclick="delReport('+r.id+')">Excluir</button></div>').join(''):'<p style="color:#8b97a8">Nenhum relatório salvo ainda.</p>';
+}
+window.delReport=async id=>{if(confirm('Excluir este relatório?')){await idbDel('reports',id);listReports();}};
+function downloadFile(name,content,type){
+  if(window.Android&&Android.saveCSV&&/\.csv$/i.test(name)){if(Android.saveCSV(name,content))return;}
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([content],{type:type}));a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+}
+$('repExportCsv').addEventListener('click',async()=>{
+  const reps=await idbAll('reports'); if(!reps.length){alert('Nenhum relatório para exportar.');return;}
+  const q=v=>{let s=String(v==null?'':v);if(/[";\n]/.test(s))s='"'+s.replace(/"/g,'""')+'"';return s;};
+  const head=['data_hora','site','celula','tecnologia','pci','banda','azimute_ep','azimute_medido','declinacao','observacao','gps_lat','gps_lng','celula_lat','celula_lng','tem_foto'];
+  const lines=[head.join(';')].concat(reps.map(r=>[r.when,r.site,r.cell,r.tech,r.pci,r.band,r.azEP,r.azMedido,r.declinacao,r.obs,r.lat,r.lng,r.cellLat,r.cellLng,r.photo?'sim':'nao'].map(q).join(';')));
+  downloadFile('Azimuta_relatorios_'+new Date().toISOString().slice(0,10)+'.csv','\ufeff'+lines.join('\r\n'),'text/csv;charset=utf-8');
+});
+$('repExportHtml').addEventListener('click',async()=>{
+  const reps=await idbAll('reports'); if(!reps.length){alert('Nenhum relatório para exportar.');return;}
+  const body=reps.map(r=>'<h2>'+esc(r.cell||r.site)+'</h2><p>'+esc(new Date(r.when).toLocaleString('pt-BR'))+' · Az medido '+esc(r.azMedido)+'° (EP '+esc(r.azEP)+'°) · GPS '+esc(r.lat)+', '+esc(r.lng)+'</p><p>'+esc(r.obs)+'</p>'+(r.photo?'<img style="max-width:100%" src="'+r.photo+'">':'')).join('<hr>');
+  downloadFile('Azimuta_relatorios_'+new Date().toISOString().slice(0,10)+'.html','<!DOCTYPE html><html lang="pt-BR"><meta charset="utf-8"><title>Relatórios Azimuta EP</title><body style="font-family:sans-serif"><h1>Relatórios de campo - Azimuta EP</h1>'+body+'</body></html>','text/html;charset=utf-8');
+});
+// restaura base salva ao abrir
+restoreBase();
+
+// erros inesperados aparecem na tela (ajuda no diagnostico no celular)
+window.addEventListener('error',e=>{ if($('overlay').style.display!=='none') msg('Erro: '+e.message,true); });
+if(typeof L==='undefined') msg('Falha ao carregar a biblioteca do mapa (Leaflet).',true);
+</script>
+</body>
+</html>
