@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#0e1116">
 <meta name="mobile-web-app-capable" content="yes">
-<title>Azimuta EP v1.2 - Consulta de setores no mapa</title>
+<title>Azimuta EP v1.4 - Consulta de setores no mapa</title>
 <link rel="stylesheet" href="lib/leaflet.css">
 <style>
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
@@ -51,6 +51,8 @@
   table.dt th { position:sticky; top:0; background:#1a2230; color:#8b97a8; font-size:11px; text-align:left; padding:6px 8px; border-bottom:1px solid #2b3648; }
   table.dt td { padding:7px 8px; border-bottom:1px solid #1c2534; }
   table.dt tr { cursor:pointer; }
+  .tag2g { color:#3cb44b; font-weight:700; }
+  .tag3g { color:#29b6f6; font-weight:700; }
   .tag4g { color:#ffd60a; font-weight:700; }
   .tag5g { color:#b07ef7; font-weight:700; }
   .legend { background:rgba(18,23,31,.92); border:1px solid #2b3648; border-radius:8px; padding:7px 10px; font-size:12px; max-height:32vh; overflow:auto; color:#e6e9ef; margin-bottom:50px !important; }
@@ -125,7 +127,8 @@
     <details id="fmts"><summary>Formatos aceitos</summary><ul>
       <li>.xlsx (sem senha/protecao) ou .csv (separado por ; , ou TAB)</li>
       <li>Qualquer aba com colunas de latitude e longitude (nomes da linha 1)</li>
-      <li>4G/5G pelo nome da aba (LTE/4G, NR/5G), pelas colunas ou por uma coluna "Tecnologia"</li>
+      <li>2G/3G/4G/5G pelo nome da aba (GSM/2G, UMTS/WCDMA/3G, LTE/4G, NR/5G), pelas colunas ou por uma coluna "Tecnologia"</li>
+      <li>Frequencia (MHz) da coluna de frequencia/downlink, do canal (ARFCN/UARFCN/EARFCN/NARFCN) ou, aproximada, da banda</li>
       <li>Coordenadas decimais (-22.9068 ou -22,9068) ou grau/min/seg (22°54'24"S)</li>
       <li>Nomes de coluna reconhecidos: LATITUDE/LAT, LONGITUDE/LON, AZIMUTH/AZIMUTE, SITE/LBTS_NAME, CIDADE/CITY, PCI, BANDA... Se nao reconhecer, o app pede para voce escolher.</li>
     </ul></details>
@@ -137,7 +140,7 @@
     <h2>Escolher colunas</h2>
     <p id="cmMsg"></p>
     <div class="frow"><label>Aba</label><select id="cmSheet"></select></div>
-    <div class="frow"><label>Tecnologia desta aba</label><select id="cmTech"><option value="">Automatica (nome da aba / coluna)</option><option value="4G">4G (LTE)</option><option value="5G">5G (NR)</option></select></div>
+    <div class="frow"><label>Tecnologia desta aba</label><select id="cmTech"><option value="">Automatica (nome da aba / coluna)</option><option value="2G">2G (GSM)</option><option value="3G">3G (UMTS/WCDMA)</option><option value="4G">4G (LTE)</option><option value="5G">5G (NR)</option></select></div>
     <div id="cmFields"></div>
     <div class="cmbtns"><button class="btn" id="cmOk">Usar estas colunas</button><button class="btn ghost" id="cmCancel">Cancelar</button></div>
     <div class="cmnote">A escolha fica salva no celular e e usada automaticamente em planilhas com o mesmo cabecalho.</div>
@@ -145,7 +148,7 @@
 </div>
 <div id="app">
   <div id="map"></div>
-  <div id="hint">EP carregada. Toque em <b>Filtros</b> e escolha <b>cidade, site, PCI, banda ou TAC</b> para ver os setores no mapa.</div>
+  <div id="hint">EP carregada. Toque em <b>Filtros</b> e escolha <b>cidade, site, PCI, banda, frequencia ou TAC</b> para ver os setores no mapa.</div>
   <div id="topbar">
     <div id="tbrow">
       <span class="logo">Azimuta <b>EP</b></span>
@@ -155,6 +158,8 @@
       <button class="btn" id="btnSheet">Filtros</button>
     </div>
     <div id="stats">
+      <span class="stat">2G <b id="s2g">0</b></span>
+      <span class="stat">3G <b id="s3g">0</b></span>
       <span class="stat">4G <b id="s4g">0</b></span>
       <span class="stat">5G <b id="s5g">0</b></span>
       <span class="stat">Filtro <b id="sfilt">0</b></span>
@@ -166,6 +171,8 @@
     <div id="sheetbar"><span class="grip"></span><span>Filtros e resultados</span><span class="cnt" id="rcount">0</span></div>
     <div id="sheetbody">
       <div class="frow chkrow">
+        <label><input type="checkbox" id="f2g" checked> 2G (GSM)</label>
+        <label><input type="checkbox" id="f3g" checked> 3G (UMTS)</label>
         <label><input type="checkbox" id="f4g" checked> 4G (LTE)</label>
         <label><input type="checkbox" id="f5g" checked> 5G (NR)</label>
         <label><input type="checkbox" id="fgeo" checked> so com geo</label>
@@ -187,6 +194,10 @@
       <div class="grid2">
         <div class="frow"><label>Banda</label><input type="text" id="fband" placeholder="ex: 2600, 700, 78"></div>
         <div class="frow"><label>TAC</label><input type="text" id="ftac" placeholder="ex: 32401" inputmode="numeric"></div>
+      </div>
+      <div class="frow" id="ffreqrow" style="display:none">
+        <label>Frequencia (MHz)</label>
+        <select id="ffreq"><option value="">Todas as frequencias</option></select>
       </div>
       <div class="frow">
         <label>Site (contem)</label>
@@ -220,7 +231,7 @@
       <div id="rshown"></div>
       <div id="tablewrap">
         <table class="dt" id="table">
-          <thead><tr><th>Tec</th><th>Site</th><th>Celula</th><th>PCI</th><th>Banda</th><th>Az</th></tr></thead>
+          <thead><tr><th>Tec</th><th>Site</th><th>Celula</th><th>PCI/PSC</th><th>Banda</th><th>MHz</th><th>Az</th></tr></thead>
           <tbody id="tbody"></tbody>
         </table>
       </div>
@@ -293,17 +304,21 @@ const FIELDS={
   lat:    {label:'Latitude', req:true, a:['LATITUDE','LAT','LAT_DEC','LATITUDE_DEC','LATITUDE (DEC)','COORD_LAT','LATITUDE DECIMAL','Y']},
   lng:    {label:'Longitude', req:true, a:['LONGITUDE','LONG','LON','LNG','LONG_DEC','LONGITUDE_DEC','LONGITUDE (DEC)','COORD_LONG','COORD_LON','LONGITUDE DECIMAL','X']},
   az:     {label:'Azimute', a:['AZIMUTH','AZIMUTE','AZ','AZIMUTH (DEG)','AZIMUTE (GRAUS)','AZIMUTH_DEG','AZIMUTE_GRAUS','BEARING','DIRECAO','ORIENTACAO']},
-  site:   {label:'Site', a4:['LBTS_NAME','ENODEB_NAME'], a5:['SBTS_NAME','GNODEB_NAME'], a:['SITE','SITE_NAME','NOME_SITE','NOME DO SITE','SITE_ID','ESTACAO','ERB','BTS_NAME','NE_NAME','NODEB_NAME','STATION','ENDERECO_ID','SITE NAME']},
+  site:   {label:'Site', a4:['LBTS_NAME','ENODEB_NAME'], a5:['SBTS_NAME','GNODEB_NAME'], a:['BTS_NAME','SITE','SITE_NAME','NOME_SITE','NOME DO SITE','SITE_ID','ESTACAO','ERB','NE_NAME','NODEB_NAME','STATION','ENDERECO_ID','SITE NAME']},
   cell:   {label:'Celula', a:['CELL_NAME','CELULA','NOME_CELULA','NOME DA CELULA','CELL','SECTOR_NAME','SETOR','LOCAL CELL NAME','CELL NAME']},
-  id:     {label:'eNodeB/gNodeB ID', a4:['ENODEB_ID','ENB_ID','ENODEB ID'], a5:['GNODEB_ID','GNB_ID','GNODEB ID'], a:['NODEB_ID','NODE_ID','BTS_ID']},
+  id:     {label:'eNodeB/gNodeB ID', a4:['ENODEB_ID','ENB_ID','ENODEB ID'], a5:['GNODEB_ID','GNB_ID','GNODEB ID'], a:['RNC_ID','BSC_ID','NODEB_ID','NODE_ID','BTS_ID','RNC_NAME','BSC_NAME']},
   cellid: {label:'Cell ID', a:['Cell Id','CELL_ID','CI','LOCAL CELL ID','LCID']},
   pci:    {label:'PCI', a:['PCI','PHYCELLID','PHY_CELL_ID','PHYSICAL CELL ID']},
-  band:   {label:'Banda', a:['BAND','BANDA','FREQ_BAND','FREQUENCY BAND','FREQUENCIA','FREQ']},
+  band:   {label:'Banda', a:['BAND','BANDA','FREQ_BAND','FREQUENCY BAND','BAND_NAME','OPERATING BAND']},
+  freq:   {label:'Frequencia (MHz)', a:['DL_FREQ','DOWNLINK_FREQ','FREQ_DL','FREQUENCIA_DL','DL_FREQUENCY','DOWNLINK FREQUENCY','CENTER_FREQ','CENTRE_FREQ','CARRIER_FREQ','FREQ_MHZ','FREQUENCY_MHZ','FREQUENCIA_MHZ','DL_FREQ_MHZ','TX_FREQ','FREQUENCIA','FREQUENCY','FREQ','FREQ_DOWNLINK','DOWNLINK']},
   bandind:{a:['LCAR_BANDIND','BANDIND','BAND_INDICATOR','BAND INDEX']},
-  earfcn: {a4:['LCAR_DL_EARFCN','DL_EARFCN','EARFCN'], a5:['LCAR_DL_EARFCN','DL_NARFCN','NARFCN'], a:['ARFCN','DL_ARFCN','EARFCN','NARFCN']},
-  tac:    {label:'TAC', a4:['TAC_DEC'], a5:['GNODEB_TAC'], a:['TAC','TAC_DEC','GNODEB_TAC','LAC']},
+  earfcn: {label:'Canal (ARFCN/UARFCN/EARFCN/NARFCN)', a4:['LCAR_DL_EARFCN','DL_EARFCN','EARFCN'], a5:['LCAR_DL_EARFCN','DL_NARFCN','NARFCN'], a:['UARFCN','DL_UARFCN','ARFCN','DL_ARFCN','BCCH_ARFCN','EARFCN','NARFCN','CHANNEL','CANAL']},
+  tac:    {label:'TAC', a4:['TAC_DEC'], a5:['GNODEB_TAC'], a:['TAC','TAC_DEC','GNODEB_TAC']},
+  lac:    {label:'LAC', a:['LAC','LOCATION AREA CODE','LAC_DEC']},
+  psc:    {label:'PSC (3G)', a:['PSC','SCRCODE','SCRAMBLING CODE','PRIMARY SCRAMBLING CODE','PRIMARY_SC']},
+  bsic:   {label:'BSIC (2G)', a:['BSIC','NCC_BCC','BCC']},
   city:   {label:'Cidade', a:['CITY','CIDADE','MUNICIPIO','CITY_NAME','NOME_MUNICIPIO','LOCALIDADE']},
-  tech:   {label:'Tecnologia (4G/5G)', a:['TECNOLOGIA','TECHNOLOGY','TECH','RAT','SISTEMA','TEC']},
+  tech:   {label:'Tecnologia (2G/3G/4G/5G)', a:['TECNOLOGIA','TECHNOLOGY','TECH','RAT','SISTEMA','TEC']},
   height: {a:['ANT_HEIGHT','ALTURA','HEIGHT','ALTURA_ANTENA','ANTENNA HEIGHT','ALTURA (M)']},
   ant:    {a:['ANT_MODEL','ANTENA','ANTENNA','ANTENNA_MODEL','MODELO_ANTENA','MODELO DA ANTENA']},
   etilt:  {a:['ETILT (CSI-RS)','ETILT','ELECTRICAL TILT','TILT_ELETRICO','TILT ELETRICO']},
@@ -315,7 +330,7 @@ const FIELDS={
   scs:    {a:['SUBCARRIER SPACING(KHz)','SCS','SUBCARRIER SPACING']},
   slotA:  {a:['SLOT ASSIGNMENT']}, slotS:{a:['SLOT STRUCTURE']}, beam:{a:['Beam Scenario']}
 };
-const MAP_UI=['lat','lng','az','site','cell','city','pci','band','tac','tech'];
+const MAP_UI=['lat','lng','az','site','cell','city','pci','band','freq','earfcn','tac','tech'];
 function aliases(f,tech){ const F=FIELDS[f], l=[]; if(tech!=='5G'&&F.a4) l.push(...F.a4); if(tech!=='4G'&&F.a5) l.push(...F.a5); if(F.a) l.push(...F.a); return l; }
 // colunas que o leitor nativo deve enviar (o resto fica no celular e e lido sob demanda)
 const WANTED=[...new Set(Object.keys(FIELDS).flatMap(f=>aliases(f,null)).map(norm))];
@@ -333,14 +348,62 @@ function fixGeo(lat, lng){
 // ---------- abas, colunas e celulas ----------
 // ds = {k, name, full:[cabecalho completo], idx:[indice no cabecalho de cada coluna presente em rows], rows, native, pos:Map}
 function mkDs(k, sh, native){ const ds={k, name:sh.name, full:sh.header, idx:sh.idx.slice(), rows:sh.rows, native}; ds.pos=new Map(ds.idx.map((fi,ci)=>[fi,ci])); return ds; }
+function techOf(v){
+  const t=' '+String(v||'').toUpperCase().replace(/[^A-Z0-9]/g,' ')+' ';
+  if(/5G| NR /.test(t)) return '5G';
+  if(/4G| LTE /.test(t)) return '4G';
+  if(/3G| UMTS | WCDMA | HSPA /.test(t)) return '3G';
+  if(/2G| GSM | GERAN | GPRS | EDGE /.test(t)) return '2G';
+  return null;
+}
 function sheetTech(name, H){
-  const n=' '+String(name).toUpperCase().replace(/[^A-Z0-9]/g,' ')+' ';
-  if(/ (NR|5G|5GNR|NR5G) /.test(n)||/5G/.test(n)) return '5G';
-  if(/ (LTE|4G) /.test(n)||/LTE|4G/.test(n)) return '4G';
+  const byName=techOf(name); if(byName) return byName;
   const hn=H.map(norm);
   if(hn.some(h=>/GNODEB|GNBID|NARFCN|SSB/.test(h))) return '5G';
+  if(hn.some(h=>/UARFCN|SCRCODE|RNCID|RNCNAME/.test(h))) return '3G';
+  if(hn.some(h=>/BCCH|BSIC|BSCID|BSCNAME/.test(h))) return '2G';
   if(hn.some(h=>/ENODEB|ENBID|EARFCN/.test(h))) return '4G';
   return null;
+}
+// ---- frequencia (MHz) ----
+// canal -> frequencia de downlink (MHz), bandas mais comuns no Brasil
+function chanFreq(tech, ch, band){
+  if(ch===null||ch===undefined||!isFinite(ch)) return null;
+  const n=Number(ch), b=String(band||'');
+  if(tech==='5G'){ if(n>=0&&n<600000) return n*0.005; if(n<2016667) return 3000+(n-600000)*0.015; return null; }
+  if(tech==='4G'){
+    const T=[[0,599,2110],[600,1199,1930],[1200,1949,1805],[2400,2649,869],[2750,3449,2620],[3450,3799,925],[9210,9659,758],[37750,38249,2570],[38650,39649,2300],[39650,41589,2496],[66436,67335,2110]];
+    for(const [lo,hi,f0] of T) if(n>=lo&&n<=hi) return f0+0.1*(n-lo);
+    return null;
+  }
+  if(tech==='3G'){ if(n>=412&&n<=10838) return n*0.2; return null; }
+  if(tech==='2G'){
+    if(/1800|DCS/.test(b)&&n>=512&&n<=885) return 1805.2+0.2*(n-512);
+    if(/1900|PCS/.test(b)&&n>=512&&n<=810) return 1930.2+0.2*(n-512);
+    if(n>=128&&n<=251) return 869.2+0.2*(n-128);
+    if(n>=0&&n<=124) return 935+0.2*n;
+    if(n>=512&&n<=885) return 1805.2+0.2*(n-512);
+    return null;
+  }
+  return null;
+}
+// banda -> frequencia nominal aproximada (MHz), so quando nao ha coluna/canal
+function bandFreq(tech, band){
+  const raw=String(band||'').trim().toUpperCase(); if(!raw) return null;
+  const m=raw.match(/(\d+(?:[.,]\d+)?)/); if(!m) return null;
+  const v=Number(m[1].replace(',','.'));
+  if(v>=100) return v; // banda ja vem como 700/850/1800/2600/3500...
+  const T={'1':2140,'2':1960,'3':1842,'4':2132,'5':881,'7':2655,'8':942,'12':737,'13':751,'17':739,'20':806,'26':859,'28':780,'38':2595,'40':2350,'41':2593,'66':2155,'71':680,'77':3900,'78':3500,'79':4700};
+  return T[String(Math.round(v))]||null;
+}
+function cellFreq(tech, freqVal, chan, band){
+  let f=num(freqVal);
+  if(f!==null&&f>0){ if(f>20000) f=f/1000; else if(f<10) f=f*1000; if(f>=100&&f<=100000) return {freq:Math.round(f*10)/10, src:'EP'}; }
+  f=chanFreq(tech, num(chan), band);
+  if(f!==null) return {freq:Math.round(f*10)/10, src:'canal'};
+  f=bandFreq(tech, band);
+  if(f!==null) return {freq:f, src:'banda~'};
+  return {freq:null, src:''};
 }
 function sigOf(ds){ const s=ds.full.map(norm).join('|'); let h=5381; for(let i=0;i<s.length;i++) h=((h<<5)+h+s.charCodeAt(i))|0; return 'azimuta.cols.'+(h>>>0).toString(36)+'.'+ds.full.length; }
 function savedMap(ds){ try{ return JSON.parse(localStorage.getItem(sigOf(ds))||'null'); }catch(e){ return null; } }
@@ -369,14 +432,15 @@ function buildCells(ds, R){
   for(let i=0;i<ds.rows.length;i++){
     const r=ds.rows[i]; const g=f=>(P[f]>=0? r[P[f]]:null);
     let tech=R.tech;
-    if(P.tech>=0){ const v=String(g('tech')||'').toUpperCase(); if(/5G|NR/.test(v)) tech='5G'; else if(/4G|LTE/.test(v)) tech='4G'; }
+    if(P.tech>=0){ const t=techOf(g('tech')); if(t) tech=t; }
     if(!tech) tech='4G';
+    const fq=cellFreq(tech, g('freq'), g('earfcn'), str(g('band'))||str(g('bandind')));
     const geo=fixGeo(coord(g('lat')),coord(g('lng')));
     const id=str(g('id'));
     out.push({
       tech, _i:i, _ds:ds,
       site:str(g('site'))||id, city:str(g('city')), cell:str(g('cell')), id, cellid:str(g('cellid')),
-      pci:cv(g('pci')), band:str(g('band')), bandind:str(g('bandind')), earfcn:cv(g('earfcn')), tac:cv(g('tac')),
+      pci:cv(g('pci')), psc:cv(g('psc')), bsic:cv(g('bsic')), band:str(g('band')), bandind:str(g('bandind')), earfcn:cv(g('earfcn')), tac:cv(g('tac')), lac:cv(g('lac')), freq:fq.freq, freqSrc:fq.src,
       az:num(g('az')), height:cv(g('height')), etilt:cv(g('etilt')), mtilt:cv(g('mtilt')), dt:cv(g('dt')),
       ant:str(g('ant')), bw:str(g('bw')), dup:str(g('dup')), ssb:cv(g('ssb')), scs:cv(g('scs')),
       slotA:str(g('slotA')), slotS:str(g('slotS')), beam:str(g('beam')),
@@ -398,11 +462,12 @@ let SHEETS=[], cells=[], filtered=[], fileName='', baseLabel='';
 // ---------- mapa ----------
 let map, layer, renderer, labelLayer;
 const LABEL_ZOOM=14, LABEL_MAX=250;
-const C4='#ffd60a', C5='#8a2be2';
+const C2='#3cb44b', C3='#29b6f6', C4='#ffd60a', C5='#8a2be2';
+const TECHCOL={'2G':C2,'3G':C3,'4G':C4,'5G':C5};
 const BANDPAL=['#e6194b','#3cb44b','#4363d8','#f58231','#911eb4','#00bcd4','#ff4081','#7cb342','#29b6f6','#ffc107','#ff7043','#ab47bc','#26a69a','#8d6e63','#ec407a','#5c6bc0','#d4e157','#6d4c41'];
 let bandColorMap={};
 function buildBandColors(){ const m={}; cells.forEach(c=>{ const k=(c.band||'').trim()||'(vazio)'; if(!(k in m)) m[k]=BANDPAL[Object.keys(m).length%BANDPAL.length]; }); bandColorMap=m; }
-function color(c){ if($('fcolor').value==='band'){ const k=(c.band||'').trim()||'(vazio)'; return bandColorMap[k]||'#bbbbbb'; } return c.tech==='4G'?C4:C5; }
+function color(c){ if($('fcolor').value==='band'){ const k=(c.band||'').trim()||'(vazio)'; return bandColorMap[k]||'#bbbbbb'; } return TECHCOL[c.tech]||C4; }
 function buildCityList(){
   const grp={};
   for(const c of cells){ const raw=(c.city||'').trim(); if(!raw) continue; const k=raw.toUpperCase(); if(!grp[k]) grp[k]={spells:{},total:0}; grp[k].spells[raw]=(grp[k].spells[raw]||0)+1; grp[k].total++; }
@@ -433,11 +498,12 @@ function popupHTML(c){
   const rows=[];
   const add=(l,v)=>{ if(v!==null&&v!==undefined&&String(v)!=='') rows.push('<tr><td>'+esc(l)+'</td><td>'+esc(String(v))+'</td></tr>'); };
   add('Tecnologia',c.tech); add('Cidade',c.city); add('Site',c.site); add('Celula',c.cell);
-  add(c.tech==='4G'?'eNodeB':'gNodeB',c.id); add('Cell ID',c.cellid);
-  add('PCI',c.pci); add('Banda',c.band); add('Band Index',c.bandind);
-  add(c.tech==='4G'?'EARFCN':'NARFCN',c.earfcn);
+  add({'2G':'BSC','3G':'RNC','4G':'eNodeB','5G':'gNodeB'}[c.tech]||'Node',c.id); add('Cell ID',c.cellid);
+  add('PCI',c.pci); add('PSC',c.psc); add('BSIC',c.bsic); add('Banda',c.band); add('Band Index',c.bandind);
+  add({'2G':'ARFCN','3G':'UARFCN','4G':'EARFCN','5G':'NARFCN'}[c.tech]||'Canal',c.earfcn);
+  if(c.freq!=null) add('Frequencia (MHz)', c.freq+(c.freqSrc==='banda~'?' (aprox. pela banda)':c.freqSrc==='canal'?' (pelo canal)':''));
   if(c.ssb!=null) add('NARFCN SSB',c.ssb);
-  add('TAC',c.tac); add('Azimuth',c.az); add('Altura (m)',c.height);
+  add('TAC',c.tac); add('LAC',c.lac); add('Azimuth',c.az); add('Altura (m)',c.height);
   add('ETilt',c.etilt); add('MTilt',c.mtilt); if(c.dt!=null) add('Digital Tilt',c.dt);
   add('Antena',c.ant); add('BW',c.bw); add('Duplex',c.dup);
   if(c.scs!=null) add('SCS (kHz)',c.scs); if(c.slotA) add('Slot Assign.',c.slotA); if(c.slotS) add('Slot Structure',c.slotS);
@@ -515,7 +581,7 @@ function drawMap(list, fit){
       if(items.length>10) html+='<div style="color:#8b97a8">… '+(items.length-10)+' outras</div>';
       lg.innerHTML=html+'<div id="modeNote" style="color:#8b97a8;font-size:11px;margin-top:3px"></div>';
     } else {
-      lg.innerHTML='<div><span class="swatch" style="background:'+C4+'"></span> 4G (LTE)</div><div><span class="swatch" style="background:'+C5+'"></span> 5G (NR)</div><div id="modeNote" style="color:#8b97a8;font-size:11px;margin-top:3px"></div>';
+      lg.innerHTML='<div><span class="swatch" style="background:'+C2+'"></span> 2G (GSM)</div><div><span class="swatch" style="background:'+C3+'"></span> 3G (UMTS)</div><div><span class="swatch" style="background:'+C4+'"></span> 4G (LTE)</div><div><span class="swatch" style="background:'+C5+'"></span> 5G (NR)</div><div id="modeNote" style="color:#8b97a8;font-size:11px;margin-top:3px"></div>';
     }
     $('modeNote').textContent=(usedMode!=='sectors'&&mode==='sectors')?('Muitos setores: exibindo pontos ('+fmt(withGeo.length)+'). Filtre p/ ver feixes.'):'';
   }
@@ -545,7 +611,7 @@ function renderTable(list){
   for(let i=0;i<Math.min(list.length,SHOW_MAX);i++){
     const c=list[i];
     const tr=document.createElement('tr');
-    tr.innerHTML='<td class="'+(c.tech==='4G'?'tag4g':'tag5g')+'">'+c.tech+'</td><td>'+esc(c.site)+'</td><td>'+esc(c.cell)+'</td><td>'+esc(c.pci==null?'':c.pci)+'</td><td>'+esc(c.band)+'</td><td>'+esc(c.az==null?'':c.az)+'</td>';
+    tr.innerHTML='<td class="tag'+c.tech.toLowerCase()+'">'+c.tech+'</td><td>'+esc(c.site)+'</td><td>'+esc(c.cell)+'</td><td>'+esc(c.pci!=null?c.pci:(c.psc!=null?c.psc:(c.bsic==null?'':c.bsic)))+'</td><td>'+esc(c.band)+'</td><td>'+esc(c.freq==null?'':c.freq)+'</td><td>'+esc(c.az==null?'':c.az)+'</td>';
     tr.addEventListener('click',()=>{ if(c.valid_geo){ toggleSheet(false); map.flyTo([c.lat,c.lng],16); map.once('moveend',()=>openCellPopup(c)); } });
     frag.appendChild(tr);
   }
@@ -554,29 +620,41 @@ function renderTable(list){
   $('rshown').textContent=list.length>SHOW_MAX?('Tabela mostrando '+SHOW_MAX+' de '+fmt(list.length)+' (toque numa linha p/ ir ao setor)'):'';
 }
 
+
+function freqBucket(f){ return f===null||f===undefined?null:Math.round(f/5)*5; }
+function populateFreqSelect(){
+  const sel=$('ffreq'), cnt={};
+  for(const c of cells){ const b=freqBucket(c.freq); if(b!==null) cnt[b]=(cnt[b]||0)+1; }
+  const keys=Object.keys(cnt).map(Number).sort((a,b)=>a-b);
+  $('ffreqrow').style.display=keys.length?'block':'none';
+  sel.innerHTML='';
+  const o0=document.createElement('option'); o0.value=''; o0.textContent='Todas as frequencias ('+keys.length+')'; sel.appendChild(o0);
+  for(const k of keys){ const o=document.createElement('option'); o.value=k; o.textContent='~'+fmt(k)+' MHz ('+fmt(cnt[k])+')'; sel.appendChild(o); }
+}
 // ---------- filtro ----------
 function applyFilters(){
-  const t4g=$('f4g').checked, t5g=$('f5g').checked, onlyGeo=$('fgeo').checked;
+  const techOn={'2G':$('f2g').checked,'3G':$('f3g').checked,'4G':$('f4g').checked,'5G':$('f5g').checked}, onlyGeo=$('fgeo').checked;
+  const freqSel=$('ffreq').value;
   const pci=$('fpci').value.toUpperCase().split(',').map(s=>s.trim()).filter(Boolean);
   const band=$('fband').value.trim().toUpperCase();
   const tac=$('ftac').value.trim().toUpperCase();
   const site=$('fsite').value.trim().toUpperCase();
   const city=$('fcity').value;
   const list=[];
-  const any = pci.length || band || tac || site || city || $('fall').checked;
+  const any = pci.length || band || tac || site || city || freqSel || $('fall').checked;
   $('hint').style.display = any ? 'none' : 'block';
   if(!any){
     filtered=[]; renderTable([]); drawMap([], false); $('sfilt').textContent='0';
-    $('rshown').textContent='Nenhum filtro ativo: escolha cidade, site, PCI, banda ou TAC.';
+    $('rshown').textContent='Nenhum filtro ativo: escolha cidade, site, PCI, banda, frequencia ou TAC.';
     return;
   }
   for(const c of cells){
-    if(c.tech==='4G'&&!t4g) continue;
-    if(c.tech==='5G'&&!t5g) continue;
+    if(!techOn[c.tech]) continue;
     if(onlyGeo && !c.valid_geo) continue;
-    if(pci.length){ const pc=(c.pci==null?'':String(c.pci)).toUpperCase(); if(!pci.includes(pc)) continue; }
+    if(pci.length){ const ids=[c.pci,c.psc,c.bsic].filter(v=>v!=null).map(v=>String(v).toUpperCase()); if(!ids.some(x=>pci.includes(x))) continue; }
     if(band){ const bt=(c.band||'').toUpperCase(), bi=(c.bandind||'').toUpperCase(); if(!(bt.includes(band)||bi===band)) continue; }
-    if(tac){ const tc=(c.tac==null?'':String(c.tac)).toUpperCase(); if(tc!==tac) continue; }
+    if(tac){ const tc=(c.tac==null?'':String(c.tac)).toUpperCase(), lc=(c.lac==null?'':String(c.lac)).toUpperCase(); if(tc!==tac&&lc!==tac) continue; }
+    if(freqSel){ if(freqBucket(c.freq)!==Number(freqSel)) continue; }
     if(site){ if(!(c.site||'').toUpperCase().includes(site)) continue; }
     if(city){ if((c.city||'').trim().toUpperCase()!==city) continue; }
     list.push(c);
@@ -587,8 +665,8 @@ function applyFilters(){
 let ft=null; function applyFiltersSoon(){ clearTimeout(ft); ft=setTimeout(applyFilters,350); }
 
 function updateBaseStats(){
-  let n4=0,n5=0,ng=0; for(const c of cells){ if(c.tech==='4G') n4++; else n5++; if(!c.valid_geo) ng++; }
-  $('s4g').textContent=fmt(n4); $('s5g').textContent=fmt(n5); $('snogeo').textContent=fmt(ng);
+  const nt={'2G':0,'3G':0,'4G':0,'5G':0}; let ng=0; for(const c of cells){ if(c.tech in nt) nt[c.tech]++; if(!c.valid_geo) ng++; }
+  $('s2g').textContent=fmt(nt['2G']); $('s3g').textContent=fmt(nt['3G']); $('s4g').textContent=fmt(nt['4G']); $('s5g').textContent=fmt(nt['5G']); $('snogeo').textContent=fmt(ng);
 }
 
 // ---------- mapa base ----------
@@ -670,6 +748,7 @@ function navigateTo(c){
 function afterDatasetLoaded(label){
   buildBandColors();
   populateCitySelect();
+  populateFreqSelect();
   fileName=label;
   $('fileLabel').textContent=label;
   $('overlay').style.display='none';
@@ -819,14 +898,14 @@ $('btnSheet').addEventListener('click',()=>toggleSheet());
 $('sheetbar').addEventListener('click',()=>toggleSheet());
 $('btnApply').addEventListener('click',applyFilters);
 ['fpci','fband','ftac','fsite'].forEach(id=>$(id).addEventListener('input',applyFiltersSoon));
-['f4g','f5g','fgeo','fcity','fall'].forEach(id=>$(id).addEventListener('change',applyFilters));
+['f2g','f3g','f4g','f5g','fgeo','fcity','ffreq','fall'].forEach(id=>$(id).addEventListener('change',applyFilters));
 $('flabels').addEventListener('change',drawSiteLabels);
 $('fmode').addEventListener('change',()=>drawMap(filtered));
 $('fcolor').addEventListener('change',()=>drawMap(filtered));
 $('fradius').addEventListener('input',()=>{ $('fradiusv').textContent=$('fradius').value+'x'; drawMap(filtered); });
 $('btnReset').addEventListener('click',()=>{
-  $('f4g').checked=true; $('f5g').checked=true; $('fgeo').checked=true;
-  $('fpci').value=''; $('fband').value=''; $('ftac').value=''; $('fsite').value=''; $('fcity').value='';
+  $('f2g').checked=true; $('f3g').checked=true; $('f4g').checked=true; $('f5g').checked=true; $('fgeo').checked=true;
+  $('fpci').value=''; $('fband').value=''; $('ftac').value=''; $('fsite').value=''; $('fcity').value=''; $('ffreq').value='';
   $('fmode').value='sectors'; $('fcolor').value='tech'; $('fradius').value='0.25'; $('fradiusv').textContent='0.25x'; $('fall').checked=false; $('flabels').checked=true;
   applyFilters();
 });
@@ -834,7 +913,7 @@ $('btnReset').addEventListener('click',()=>{
 // ---------- CSV do filtro atual ----------
 $('btnCsv').addEventListener('click',()=>{
   if(!filtered.length){ alert('Nenhum resultado no filtro atual para exportar.'); return; }
-  const cols=[['tech','Tecnologia'],['city','Cidade'],['site','Site'],['cell','Celula'],['id','EnodeB_GnodeB'],['cellid','Cell_ID'],['pci','PCI'],['band','Banda'],['bandind','Band_Index'],['earfcn','EARFCN_NARFCN'],['ssb','NARFCN_SSB'],['tac','TAC'],['az','Azimuth'],['height','Altura_m'],['etilt','ETilt'],['mtilt','MTilt'],['dt','Digital_Tilt'],['ant','Antena'],['bw','BW'],['dup','Duplex'],['scs','SCS_kHz'],['slotA','Slot_Assignment'],['slotS','Slot_Structure'],['beam','Beam_Scenario'],['lat','Latitude'],['lng','Longitude']];
+  const cols=[['tech','Tecnologia'],['city','Cidade'],['site','Site'],['cell','Celula'],['id','BSC_RNC_EnodeB_GnodeB'],['cellid','Cell_ID'],['pci','PCI'],['psc','PSC'],['bsic','BSIC'],['band','Banda'],['freq','Frequencia_MHz'],['freqSrc','Fonte_Frequencia'],['bandind','Band_Index'],['earfcn','EARFCN_NARFCN'],['ssb','NARFCN_SSB'],['tac','TAC'],['lac','LAC'],['az','Azimuth'],['height','Altura_m'],['etilt','ETilt'],['mtilt','MTilt'],['dt','Digital_Tilt'],['ant','Antena'],['bw','BW'],['dup','Duplex'],['scs','SCS_kHz'],['slotA','Slot_Assignment'],['slotS','Slot_Structure'],['beam','Beam_Scenario'],['lat','Latitude'],['lng','Longitude']];
   const q=v=>{ let s=(v===null||v===undefined)?'':String(v); if(/[";\n]/.test(s)) s='"'+s.replace(/"/g,'""')+'"'; return s; };
   const lines=[cols.map(c=>q(c[1])).join(';')];
   for(const cell of filtered) lines.push(cols.map(c=>q(cell[c[0]])).join(';'));
